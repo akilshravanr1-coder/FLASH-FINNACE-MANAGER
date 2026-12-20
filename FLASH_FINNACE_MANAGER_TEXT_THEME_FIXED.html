@@ -1665,7 +1665,7 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
             return 'Hi! I\u2019m Flash \u26A1 Your finance assistant. Ask me things like:\n\u2022 "How much did I spend this month?"\n\u2022 "Am I over budget?"\n\u2022 "Show my savings goals"\n\nTip: add an AI API key in Settings \u2192 AI Assistant and I can also record transactions for you from chat.';
         }
         if (/(what can you|help|how do|who are)/.test(q)) {
-            return 'I can answer questions about your money right now:\n\u2022 Spending, income, balance and savings for this month\n\u2022 Budget status per category\n\u2022 Savings goal progress\n\u2022 Where your money went (top categories)\n\nWith an AI key (Settings \u2192 AI Assistant) I become a full chat assistant that can add transactions, savings and budgets for you.';
+            return 'I can answer questions about your money right now:\n\u2022 Spending, income, balance and savings for this month\n\u2022 Budget status per category \u2022 savings goal progress \u2022 top categories\n\u2022 Net worth, safe-to-spend and emergency-fund coverage\n\u202250/30/20 split, subscription audit and debt-payoff strategies\n\nWith an AI key (Settings \u2192 AI Assistant) I become a full chat assistant that can add transactions, savings and budgets for you.';
         }
         const cat = [..._ECa].find(c => q.includes(c.name.toLowerCase()) || q.includes(c.id));
         if (cat && /(spend|spent|cost|expense|how much|burn)/.test(q)) {
@@ -1705,6 +1705,57 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
         }
         if (/(income|earned|earnings|salary|revenue|inflow)/.test(q)) {
             return `Income this month (${monthLabel}): ${_fa(income, cur)}. Expenses: ${_fa(expense, cur)}. Net: ${_fa(income - expense, cur)}.`;
+        }
+        if (/net worth|how (much|wealthy) am i|am i rich/.test(q)) {
+            const ti = _ssa(txs.filter(t => t.type === 'income'));
+            const te = _ssa(txs.filter(t => t.type === 'expense'));
+            const ts = _ssa(state.dailySavings || []);
+            const debt = (state.debts || []).reduce((a, d) => a + (Number(d.outstanding) || 0), 0);
+            const nw = ti - te - ts - debt;
+            return `Your net worth: ${_fa(nw, cur)} \u2014 cash ${_fa(ti - te - ts, cur)} minus ${_fa(debt, cur)} of outstanding loans.${debt === 0 ? ' Debt-free \u{1F389}' : ' Every EMI payment pushes this up.'}`;
+        }
+        if (/safe to spend|can i afford|how much can i spend|per day|daily (budget|spend)/.test(q)) {
+            const bs = (state.budgets || []).filter(b => b.month === _tia(s));
+            if (!bs.length)
+                return `No budgets for ${monthLabel} yet \u2014 set one on the Budgets page and I\u2019ll tell you what\u2019s safe to spend.`;
+            const tb = bs.reduce((a, b) => a + (Number(b.amount) || 0), 0);
+            const tsp = bs.reduce((a, b) => a + _ssa(txs.filter(t => t.type === 'expense' && t.category === b.category && inMonth(t.date))), 0);
+            const daysIn = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+            const daysLeft = Math.max(1, daysIn - now.getDate() + 1);
+            const perDay = Math.max(0, Math.round((tb - tsp) / daysLeft));
+            return `Safe to spend: about ${_fa(perDay, cur)} per day for the last ${daysLeft} day${daysLeft === 1 ? '' : 's'} of ${monthLabel} \u2014 ${tb - tsp >= 0 ? `${_fa(tb - tsp, cur)} left in your budgets` : `${_fa(tsp - tb, cur)} over budget`}.`;
+        }
+        if (/emergency|rainy day|cushion|months? of expenses|backup fund/.test(q)) {
+            const cov = window.SW.utils.emergencyCoverage(state, now);
+            return `Emergency fund: ${_fa(cov.saved, cur)} saved \u2014 that\u2019s ${cov.months} month${cov.months === 1 ? '' : 's'} of expenses at your current ${_fa(cov.avgMonthlyExpense, cur)}/mo spending. ${cov.ready ? 'You\u2019ve hit the 3-month cushion \u{1F389}' : `Target: ${_fa(cov.targetAmount, cur)} for 3 months (${cov.pct}% there).`}`;
+        }
+        if (/50.?30.?20|fifty.?thirty.?twenty/.test(q)) {
+            const s50 = window.SW.utils.split5030(state, now);
+            if (s50.income <= 0)
+                return `No income recorded this month yet \u2014 add your income and I\u2019ll check your 50/30/20 split.`;
+            const v = { 'on-track': 'On track \u2713', wants: 'Wants are over the 30% cap', savings: 'Savings are under the 20% target', both: 'Trim wants and raise savings', 'no-income': '' }[s50.verdict] || '';
+            return `50/30/20 for ${monthLabel}:\n\u2022 Needs: ${s50.needsPct}% (target \u2264 50%) \u2014 ${_fa(s50.needs, cur)}\n\u2022 Wants: ${s50.wantsPct}% (target \u2264 30%) \u2014 ${_fa(s50.wants, cur)}\n\u2022 Savings: ${s50.savingsPct}% (target \u2265 20%) \u2014 ${_fa(s50.savings, cur)}\n${v}`;
+        }
+        if (/subscription|recurring bill|committed/.test(q)) {
+            const subsA = state.subscriptions || [];
+            if (!subsA.length)
+                return 'No subscriptions tracked yet \u2014 add Netflix, phone plans etc. on the Subscriptions page.';
+            const monthlyA = subsA.reduce((a, s2) => a + (Number(s2.amount) || 0), 0);
+            const topA = [...subsA].sort((a, b) => (Number(b.amount) || 0) - (Number(a.amount) || 0)).slice(0, 3);
+            const cutA = topA.reduce((a, s2) => a + (Number(s2.amount) || 0), 0) * 12;
+            return `Recurring bills: ${_fa(monthlyA, cur)}/mo \u2014 ${_fa(monthlyA * 12, cur)}/yr across ${subsA.length} subscription${subsA.length === 1 ? '' : 's'}. Costliest: ${topA.map(s2 => `${s2.name} (${_fa(Number(s2.amount) * 12, cur)}/yr)`).join(', ')}. Cut those ${topA.length} and you\u2019d free up ${_fa(cutA, cur)}/yr.`;
+        }
+        if (/(loan|debt|emi|payoff|snowball|avalanche|owe)/.test(q)) {
+            const loansA = (state.debts || []).filter(l => Number(l.outstanding) > 0);
+            if (!loansA.length)
+                return 'No outstanding loans \u2014 you owe nothing \u{1F389}';
+            const totalO = loansA.reduce((a, l) => a + (Number(l.outstanding) || 0), 0);
+            const emiO = loansA.reduce((a, l) => a + (Number(l.emi) || 0), 0);
+            const stratA = window.SW.utils.comparePayoffStrategies(loansA, 500);
+            const stratLine = stratA && stratA.interestSaved > 0
+                ? ` With \u20B9500/mo extra, avalanche beats snowball by ${_fa(stratA.interestSaved, cur)} in interest.`
+                : '';
+            return `You owe ${_fa(totalO, cur)} across ${loansA.length} loan${loansA.length === 1 ? '' : 's'} (${_fa(emiO, cur)}/mo EMIs).${stratLine} See the Payoff Planner on the Loans page.`;
         }
         if (/(balance|left|remaining|net worth|how much do i have)/.test(q)) {
             const totalIncome = _ssa(txs.filter(t => t.type === 'income'));

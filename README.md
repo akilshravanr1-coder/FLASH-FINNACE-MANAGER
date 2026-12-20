@@ -27,6 +27,9 @@ A fast, privacy-first personal finance manager that runs entirely in your browse
   - **50/30/20 Rule analyzer** — needs/wants/savings split of this month's income against the 50/30/20 targets, with a verdict badge (only ~12% of people know the rule).
   - **Subscription Audit** — costliest recurring bills ranked by annual cost with a "cut these → ₹X/yr back" figure, plus a bills-to-income ratio badge (Rocket Money-style hunting ground for forgotten subscriptions).
   - **Net-worth trend** — every net-worth card shows the ▲/▼ change since six months ago.
+  - **Spending Pulse** — this week's discretionary ("wants") spend vs your usual week with hot/steady/cool verdicts; impulse buying is the #1 habit people want to break.
+  - **Goal pacing** — every savings goal projects its finish date at your current savings pace and flags **On pace** / **At risk** against the deadline.
+  - **Ask AI knows the new numbers** — the offline assistant answers net worth, safe-to-spend, emergency-fund coverage, 50/30/20, subscription audit and debt-payoff questions in plain language (for the 53% who feel "financially frozen" and don't know where to start).
 - **Settings** — light/dark/system theme, currency (INR / USD / EUR), JSON backup & restore, CSV export **and CSV import** (header-mapped, validated, duplicate-safe), demo-data reset, plus a **Server Backup** card for the FastAPI backend.
 - **Alerts** — the header bell shows real notifications: budgets nearing or exceeding their limit, goals approaching or missing their deadline, subscriptions coming due, and loan EMIs approaching.
 - **Keyboard shortcuts** — press `n` anywhere (outside of form fields) to open the Add Transaction modal; `Ctrl/Cmd+K` opens the **command palette** (navigate, quick actions, transaction search with jump-to-results); `Esc` closes either.
