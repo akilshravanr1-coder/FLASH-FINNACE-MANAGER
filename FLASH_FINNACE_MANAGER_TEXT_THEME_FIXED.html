@@ -3,7 +3,12 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>FLASH FINNACE MANAGER</title>
+<title>FLASH FINANCE MANAGER</title>
+<meta name="description" content="Flash Finance Manager — track income, expenses, budgets, savings goals and daily savings with beautiful reports. Your data stays in your browser." />
+<meta name="color-scheme" content="light dark" />
+<meta name="theme-color" content="#10b981" media="(prefers-color-scheme: light)" />
+<meta name="theme-color" content="#0b1020" media="(prefers-color-scheme: dark)" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%2310b981'/%3E%3Ctext x='50' y='72' text-anchor='middle' font-size='58' font-family='sans-serif' font-weight='bold' fill='white'%3E%E2%82%B9%3C/text%3E%3C/svg%3E" />
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
 <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
@@ -48,8 +53,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
 <style>
   html, body, #root { height: 100%; }
-  body {
-  color: #ffffff !important; font-family: 'Inter', system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  body { font-family: 'Inter', system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
   .font-display { font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; letter-spacing: -0.02em; }
   * { -webkit-tap-highlight-color: transparent; }
   ::-webkit-scrollbar { width: 10px; height: 10px; }
@@ -68,209 +72,66 @@
   .shimmer { background: linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,.08) 50%, rgba(255,255,255,0) 100%); background-size: 200% 100%; animation: shimmer 1.4s infinite; }
   @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
 
-/* Visibility fix for form controls in dark modals */
-select, select option, input, textarea { color: #111827 !important; }
-select { background-color: #e2e8f0 !important; color: #111827 !important; }
-select option { background-color: #e2e8f0 !important; color: #111827 !important; }
-input, textarea { background-color: #ffffff !important; }
-
-
-/* FLASH FINNACE MANAGER - readable form controls */
-input:not([type="checkbox"]):not([type="radio"]),
-select,
-textarea {
-  background-color: #e2e8f0 !important;
-  color: #0f172a !important;
-  border-color: #cbd5e1 !important;
-  color-scheme: light;
-}
-input:not([type="checkbox"]):not([type="radio"])::placeholder,
-textarea::placeholder { color: #64748b !important; opacity: 1; }
-input:not([type="checkbox"]):not([type="radio"]):focus,
-select:focus, textarea:focus {
-  background-color: #dbeafe !important;
-  color: #0f172a !important;
-  border-color: #10b981 !important;
-  outline: none;
-}
-html.dark input:not([type="checkbox"]):not([type="radio"]),
-html.dark select,
-html.dark textarea {
-  background-color: #18213b !important;
-  color: #111827 !important;
-  border-color: #334155 !important;
-  color-scheme: dark;
-}
-html.dark input:not([type="checkbox"]):not([type="radio"])::placeholder,
-html.dark textarea::placeholder { color: #94a3b8 !important; }
-html.dark input:not([type="checkbox"]):not([type="radio"]):focus,
-html.dark select:focus, html.dark textarea:focus {
-  background-color: #202b4a !important;
-  color: #111827 !important;
-  border-color: #34d399 !important;
-}
-select option { background: #e2e8f0; color: #0f172a; }
-html.dark select option { background: #18213b; color: #f8fafc; }
-</style>
-
-<style>
-/* Add Transaction controls: visible non-white background */
-select.add-transaction-control,
-.add-transaction-modal select {
-  background-color: #e2e8f0 !important;
-  color: #0f172a !important;
-  border-color: #94a3b8 !important;
-}
-select.add-transaction-control option,
-.add-transaction-modal select option {
-  background-color: #e2e8f0 !important;
-  color: #0f172a !important;
-}
-</style>
-
-<style id="flash-finance-amount-visibility-fix">
-/* Amount/value visibility fix across the entire app */
-input[type="number"],
-input[inputmode="decimal"],
-input[type="text"],
-input[type="date"],
-input[type="time"],
-select, textarea {
-  color: #111827 !important;
-  -webkit-text-fill-color: #111827 !important;
-}
-input[type="number"]::placeholder,
-input[inputmode="decimal"]::placeholder,
-input[type="text"]::placeholder,
-textarea::placeholder {
-  color: #64748b !important;
-  opacity: 1 !important;
-}
-.dark input[type="number"],
-.dark input[inputmode="decimal"],
-.dark input[type="text"],
-.dark input[type="date"],
-.dark input[type="time"],
-.dark select, .dark textarea {
-  color: #111827 !important;
-  -webkit-text-fill-color: #111827 !important;
-}
-.dark input[type="number"]::placeholder,
-.dark input[inputmode="decimal"]::placeholder,
-.dark input[type="text"]::placeholder,
-.dark textarea::placeholder {
-  color: #475569 !important;
-}
-</style>
-
-<style id="flash-field-colors">
-/* FLASH: make every form field background visibly colored */
-input, select, textarea {
-  background-color: #e2e8f0 !important;
-  color: #0f172a !important;
-  -webkit-text-fill-color: #0f172a !important;
-  border-color: #94a3b8 !important;
-}
-input::placeholder, textarea::placeholder { color: #475569 !important; opacity: 1 !important; }
-select option { background-color: #e2e8f0 !important; color: #0f172a !important; }
-input:focus, select:focus, textarea:focus { background-color: #cbd5e1 !important; color: #0f172a !important; }
-/* date / number / UPI / description / payment / category fields */
-input[type="number"], input[type="date"], input[type="text"], input[type="tel"], input[type="email"], textarea, select { background-color: #e2e8f0 !important; }
-</style>
-
-<style id="flash-global-text-fix">
-/* Global readable text colors */
-body, body * { color: #111827; }
-input, select, textarea, button { color: #111827 !important; }
-input::placeholder, textarea::placeholder { color: #4b5563 !important; opacity: 1 !important; }
-option { color: #111827 !important; background: #e5e7eb !important; }
-/* Preserve intentional white text on dark/colored buttons and badges */
-.bg-slate-900, .bg-slate-800, .bg-indigo-600, .bg-blue-600, .bg-green-600, .bg-red-600, .bg-purple-600, .bg-emerald-600, .bg-orange-600, .bg-amber-600, .bg-gray-900 { color: #fff !important; }
-.bg-slate-900 *, .bg-slate-800 *, .bg-indigo-600 *, .bg-blue-600 *, .bg-green-600 *, .bg-red-600 *, .bg-purple-600 *, .bg-emerald-600 *, .bg-orange-600 *, .bg-amber-600 *, .bg-gray-900 * { color: #fff !important; }
 </style>
 
 <style id="flash-theme-aware-text">
-/* FLASH FINNACE MANAGER: text follows the active light/dark theme */
+/* FLASH FINANCE MANAGER — theme-aware styling (single source of truth).
+   Ordinary text colors are handled by Tailwind utilities (text-* / dark:text-*).
+   This block only styles native form controls so they stay readable in BOTH themes,
+   including Chrome/Edge where -webkit-text-fill-color overrides `color`. */
 :root {
-  --ff-text: #111827;
-  --ff-input-text: #111827;
+  color-scheme: light;
+  --ff-field-bg: #f1f5f9;
+  --ff-field-bg-focus: #dbeafe;
+  --ff-field-text: #0f172a;
+  --ff-field-border: #cbd5e1;
   --ff-placeholder: #64748b;
-  --ff-option-bg: #e2e8f0;
+  --ff-option-bg: #ffffff;
+  --ff-option-text: #0f172a;
 }
 html.dark {
-  --ff-text: #ffffff;
-  --ff-input-text: #ffffff;
-  --ff-placeholder: #cbd5e1;
+  color-scheme: dark;
+  --ff-field-bg: #18213b;
+  --ff-field-bg-focus: #202b4a;
+  --ff-field-text: #f8fafc;
+  --ff-field-border: #334155;
+  --ff-placeholder: #94a3b8;
   --ff-option-bg: #18213b;
+  --ff-option-text: #f8fafc;
 }
-
-/* All ordinary text automatically changes with the selected theme */
-html:not(.dark) body,
-html:not(.dark) body * {
-  color: var(--ff-text) !important;
+input:not([type="checkbox"]):not([type="radio"]),
+select,
+textarea {
+  background-color: var(--ff-field-bg) !important;
+  color: var(--ff-field-text) !important;
+  -webkit-text-fill-color: var(--ff-field-text) !important;
+  border-color: var(--ff-field-border) !important;
 }
-html.dark body,
-html.dark body * {
-  color: var(--ff-text) !important;
-}
-
-/* Form controls */
-body input,
-body textarea,
-body select,
-body option {
-  color: var(--ff-input-text) !important;
-  -webkit-text-fill-color: var(--ff-input-text) !important;
-}
-body input::placeholder,
-body textarea::placeholder {
+input:not([type="checkbox"]):not([type="radio"])::placeholder,
+textarea::placeholder {
   color: var(--ff-placeholder) !important;
   -webkit-text-fill-color: var(--ff-placeholder) !important;
+  opacity: 1 !important;
 }
-body option {
+input:not([type="checkbox"]):not([type="radio"]):focus,
+select:focus,
+textarea:focus {
+  background-color: var(--ff-field-bg-focus) !important;
+  border-color: #10b981 !important;
+  outline: none;
+}
+select option {
   background-color: var(--ff-option-bg) !important;
+  color: var(--ff-option-text) !important;
 }
-
-/* Keep text readable on intentionally colored action buttons */
-body .bg-emerald-600 *,
-body .bg-emerald-500 *,
-body .bg-blue-600 *,
-body .bg-indigo-600 *,
-body .bg-red-600 *,
-body .bg-orange-600 *,
-body .bg-amber-600 *,
-body .bg-purple-600 *,
-body .bg-slate-900 *,
-body .bg-slate-800 * {
-  color: #ffffff !important;
-  -webkit-text-fill-color: #ffffff !important;
+/* Native date/time picker icons: readable in both themes */
+input[type="date"]::-webkit-calendar-picker-indicator,
+input[type="time"]::-webkit-calendar-picker-indicator {
+  filter: invert(.4);
 }
-body .bg-emerald-600,
-body .bg-emerald-500,
-body .bg-blue-600,
-body .bg-indigo-600,
-body .bg-red-600,
-body .bg-orange-600,
-body .bg-amber-600,
-body .bg-purple-600,
-body .bg-slate-900,
-body .bg-slate-800 {
-  color: #ffffff !important;
-  -webkit-text-fill-color: #ffffff !important;
-}
-
-/* Light theme: white surfaces use dark text */
-html:not(.dark) body .bg-white,
-html:not(.dark) body .bg-white * {
-  color: #111827 !important;
-}
-
-/* Dark theme: dark surfaces use white text */
-html.dark body .dark\\:bg-\\[\\#0b1020\\],
-html.dark body .dark\\:bg-\\[\\#0b1020\\] *,
-html.dark body .dark\\:bg-\\[\\#0e142b\\],
-html.dark body .dark\\:bg-\\[\\#0e142b\\] * {
-  color: #ffffff !important;
+html.dark input[type="date"]::-webkit-calendar-picker-indicator,
+html.dark input[type="time"]::-webkit-calendar-picker-indicator {
+  filter: invert(.85);
 }
 </style>
 
@@ -279,7 +140,7 @@ html.dark body .dark\\:bg-\\[\\#0e142b\\] * {
 <div id="root"></div>
 <div id="ffm-startup-error" style="display:none;position:fixed;inset:0;z-index:99999;align-items:center;justify-content:center;padding:24px;background:#0b1020;color:white;font-family:system-ui">
   <div style="max-width:620px;padding:24px;border-radius:18px;background:#111a33;border:1px solid #334155">
-    <h2 style="margin:0 0 8px;font-size:20px">FLASH FINNACE MANAGER could not start</h2>
+    <h2 style="margin:0 0 8px;font-size:20px">FLASH FINANCE MANAGER could not start</h2>
     <p id="ffm-startup-error-text" style="margin:0;color:#cbd5e1;line-height:1.5"></p>
   </div>
 </div>
@@ -705,6 +566,8 @@ html.dark body .dark\\:bg-\\[\\#0e142b\\] * {
     }
     function useThemeControl(initialTheme = 'system') {
         const [theme, setTheme] = useState(initialTheme);
+        // Keep local state in sync when the stored theme changes elsewhere (e.g. data import).
+        useEffect(() => { setTheme(initialTheme); }, [initialTheme]);
         useEffect(() => {
             const root = document.documentElement;
             root.classList.add('theme-transition');
@@ -977,7 +840,7 @@ html.dark body .dark\\:bg-\\[\\#0e142b\\] * {
                 React.createElement("div", { className: "w-16 h-16 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shadow-lg shadow-emerald-500/20 animate-pulse-slow" },
                     React.createElement(Icon.Wallet, { className: "w-8 h-8 text-white" })),
                 React.createElement("div", null,
-                    React.createElement("p", { className: "font-display text-xl font-extrabold tracking-tight text-center" }, "FLASH FINNACE MANAGER"),
+                    React.createElement("p", { className: "font-display text-xl font-extrabold tracking-tight text-center" }, "FLASH FINANCE MANAGER"),
                     React.createElement("p", { className: "text-xs text-slate-500 dark:text-slate-400 text-center mt-1" }, "Loading your finances...")))));
     }
     /* ---------- Error Boundary ---------- */
@@ -990,7 +853,7 @@ html.dark body .dark\\:bg-\\[\\#0e142b\\] * {
             return { hasError: true, error };
         }
         componentDidCatch(error, info) {
-            console.error('[FLASH FINNACE MANAGER Error]', error, info);
+            console.error('[FLASH FINANCE MANAGER Error]', error, info);
         }
         render() {
             if (this.state.hasError) {
@@ -1055,6 +918,13 @@ html.dark body .dark\\:bg-\\[\\#0e142b\\] * {
         const name = window.prompt('Enter the name for this category:');
         if (name && name.trim()) { onSuccess(name.trim()); return true; }
         return false;
+    };
+    // Resolve a category for display against the correct list for the active tab.
+    // (catById only searches one list, so the "All" tab must check both.)
+    const _catFor = (id, tab) => {
+        if (tab === 'income') return _cb1(id, 'income');
+        if (tab === 'expense') return _cb1(id, 'expense');
+        return window.SW.data.EXPENSE_CATS.some(c => c.id === id) ? _cb1(id, 'expense') : _cb1(id, 'income');
     };
     /* ---------- Add Transaction Modal ---------- */
     function AddTransactionModal({ open, onClose, editTx = null, currency = 'INR' }) {
@@ -1474,6 +1344,19 @@ html.dark body .dark\\:bg-\\[\\#0e142b\\] * {
             score += Math.round(_sp1(daysWith, 30, 0) / 100 * 10);
             return Math.min(100, Math.max(0, score));
         }, [f, state.budgets, transactions, dailySavings]);
+        const budgetStatus = _m1(() => {
+            const bs = state.budgets;
+            if (!bs.length)
+                return null;
+            const nowD = new Date();
+            let adhered = 0;
+            bs.forEach(b => {
+                const spent = _ss1(transactions.filter(t => t.type === 'expense' && t.category === b.category && new Date(t.date) >= _sm1(nowD) && new Date(t.date) <= _em1(nowD)));
+                if (spent <= b.amount)
+                    adhered++;
+            });
+            return { adhered, total: bs.length };
+        }, [state.budgets, transactions]);
         const healthColor = health >= 80 ? 'emerald' : health >= 60 ? 'amber' : 'rose';
         const healthRing = { emerald: '#10b981', amber: '#f59e0b', rose: '#ef4444' }[healthColor];
         return (React.createElement("div", { className: "space-y-6 animate-fade-in" },
@@ -1524,7 +1407,8 @@ html.dark body .dark\\:bg-\\[\\#0e142b\\] * {
                                     "%")),
                             React.createElement("div", { className: "flex justify-between" },
                                 React.createElement("span", { className: "text-slate-500 dark:text-slate-400" }, "Budget adherence"),
-                                React.createElement("span", { className: "font-semibold text-emerald-600" }, "On track")))))),
+                                React.createElement("span", { className: `font-semibold ${!budgetStatus ? 'text-slate-500 dark:text-slate-400' : budgetStatus.adhered === budgetStatus.total ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}` },
+                                    !budgetStatus ? 'No budgets' : budgetStatus.adhered === budgetStatus.total ? 'All on track' : `${budgetStatus.adhered}/${budgetStatus.total} on track`)))))),
             React.createElement("div", { className: "grid grid-cols-1 xl:grid-cols-3 gap-4" },
                 React.createElement(_C1, { className: "xl:col-span-2 p-5" },
                     React.createElement("div", { className: "flex items-center justify-between mb-4" },
@@ -1604,7 +1488,11 @@ html.dark body .dark\\:bg-\\[\\#0e142b\\] * {
                 list = list.filter(t => t.category === catFilter);
             if (search.trim()) {
                 const q = search.toLowerCase();
-                list = list.filter(t => (t.description || '').toLowerCase().includes(q) || (t.note || '').toLowerCase().includes(q) || _cb1(t.category, t.type).name.toLowerCase().includes(q));
+                list = list.filter(t => (t.description || '').toLowerCase().includes(q)
+                    || (t.note || '').toLowerCase().includes(q)
+                    || String(t.amount).includes(q)
+                    || (t.paymentMethod || '').toLowerCase().includes(q)
+                    || _cb1(t.category, t.type).name.toLowerCase().includes(q));
             }
             list.sort((a, b) => {
                 let av, bv;
@@ -1651,7 +1539,7 @@ html.dark body .dark\\:bg-\\[\\#0e142b\\] * {
                         React.createElement("input", { value: search, onChange: e => { setSearch(e.target.value); setPage(1); }, placeholder: "Search transactions...", className: "w-full pl-9 pr-4 py-2.5 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-sm focus-ring" })),
                     React.createElement("select", { value: catFilter, onChange: e => { setCatFilter(e.target.value); setPage(1); }, className: "px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-sm" },
                         React.createElement("option", { value: "all" }, "All categories"),
-                        cats.map(c => React.createElement("option", { key: c, value: c }, _cb1(c, tab === 'income' ? 'income' : 'expense').name))),
+                        cats.map(c => React.createElement("option", { key: c, value: c }, _catFor(c, tab).name))),
                     React.createElement("select", { value: sortKey, onChange: e => setSortKey(e.target.value), className: "px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-sm" },
                         React.createElement("option", { value: "date" }, "Sort by Date"),
                         React.createElement("option", { value: "amount" }, "Sort by Amount"),
@@ -2546,20 +2434,51 @@ html.dark body .dark\\:bg-\\[\\#0e142b\\] * {
 <script>
 (function () {
     'use strict';
-    const { useState: _s2, useEffect: _e2 } = React;
+    const { useState: _s2, useEffect: _e2, useMemo: _m2, useContext: _ucc2 } = React;
     const { Icon: _I2, AppCtx: _AC2, Card: _Card2, useApp: _ua2, ToastProvider: _TP2, ErrorBoundary: _EB2, LoadingScreen: _LS2, } = window.SW.ui;
     const { useHashRoute: _uhr2 } = window.SW.hooks;
     const { storage: _st2, loadState: _ls2, saveState: _ss2 } = window.SW.storage;
+    const { safeSum: _ssx, startOfMonth: _somx, endOfMonth: _eomx, toISODate: _tix, daysBetween: _dbx, fmtCurrency: _fcx } = window.SW.utils;
+    const { catById: _cbx } = window.SW.data;
     const { Dashboard: _D2, TransactionsPage: _Tx2, BudgetsPage: _B2, GoalsPage: _G2, SettingsPage: _St2, DailySavingsPage: _DS2, ReportsPage: _R2, AddTransactionModal: _ATM2, } = window.SW.pages;
     const NAV = [
-        { path: '/dashboard', label: 'Dashboard', icon: _I2.Dashboard },
-        { path: '/transactions', label: 'Transactions', icon: _I2.Transactions },
-        { path: '/daily-savings', label: 'Daily Savings', icon: _I2.Savings },
-        { path: '/budgets', label: 'Budgets', icon: _I2.Budget },
-        { path: '/goals', label: 'Savings Goals', icon: _I2.Goal },
-        { path: '/reports', label: 'Reports', icon: _I2.Report },
-        { path: '/settings', label: 'Settings', icon: _I2.Settings },
+        { path: '/dashboard', label: 'Dashboard', short: 'Home', icon: _I2.Dashboard },
+        { path: '/transactions', label: 'Transactions', short: 'Transactions', icon: _I2.Transactions },
+        { path: '/daily-savings', label: 'Daily Savings', short: 'Savings', icon: _I2.Savings },
+        { path: '/budgets', label: 'Budgets', short: 'Budgets', icon: _I2.Budget },
+        { path: '/goals', label: 'Savings Goals', short: 'Goals', icon: _I2.Goal },
+        { path: '/reports', label: 'Reports', short: 'Reports', icon: _I2.Report },
+        { path: '/settings', label: 'Settings', short: 'Settings', icon: _I2.Settings },
     ];
+    // Real notifications: budget limits and savings-goal deadlines.
+    const computeAlerts = (state) => {
+        const out = [];
+        if (!state)
+            return out;
+        const { transactions = [], budgets = [], goals = [], settings = {} } = state;
+        const currency = settings.currency || 'INR';
+        const now = new Date();
+        const monthStart = _somx(now), monthEnd = _eomx(now);
+        budgets.filter(b => b.month === _tix(monthStart)).forEach(b => {
+            const spent = _ssx(transactions.filter(t => t.type === 'expense' && t.category === b.category && new Date(t.date) >= monthStart && new Date(t.date) <= monthEnd));
+            const pct = b.amount > 0 ? (spent / b.amount) * 100 : 0;
+            const c = _cbx(b.category, 'expense');
+            if (pct >= 100)
+                out.push({ tone: 'danger', icon: '🚨', text: `${c.name} budget exceeded by ${_fcx(spent - b.amount, currency)}` });
+            else if (pct >= 80)
+                out.push({ tone: 'warn', icon: '⚠️', text: `${c.name} budget is ${pct.toFixed(0)}% used this month` });
+        });
+        goals.forEach(g => {
+            if (g.current >= g.target || !g.deadline)
+                return;
+            const d = _dbx(now, new Date(g.deadline));
+            if (d < 0)
+                out.push({ tone: 'danger', icon: '🏁', text: `Goal "${g.name}" passed its deadline` });
+            else if (d <= 14)
+                out.push({ tone: 'warn', icon: '⏰', text: `Goal "${g.name}" is due in ${d} day${d === 1 ? '' : 's'}` });
+        });
+        return out.slice(0, 8);
+    };
     function Sidebar({ route, navigate, open, setOpen }) {
         return (React.createElement(React.Fragment, null,
             open && React.createElement("div", { className: "lg:hidden fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-40", onClick: () => setOpen(false) }),
@@ -2568,7 +2487,7 @@ html.dark body .dark\\:bg-\\[\\#0e142b\\] * {
                     React.createElement("div", { className: "w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shadow-lg shadow-emerald-500/20" },
                         React.createElement(_I2.Wallet, { className: "w-5 h-5 text-white" })),
                     React.createElement("div", null,
-                        React.createElement("p", { className: "font-display text-lg font-extrabold tracking-tight" }, "FLASH FINNACE MANAGER"),
+                        React.createElement("p", { className: "font-display text-lg font-extrabold tracking-tight" }, "FLASH FINANCE MANAGER"),
                         React.createElement("p", { className: "text-[10px] uppercase tracking-widest text-slate-500 dark:text-slate-400" }, "Personal Finance"))),
                 React.createElement("nav", { className: "flex-1 overflow-y-auto py-4 px-3" },
                     React.createElement("p", { className: "px-3 pb-2 text-[10px] font-semibold uppercase tracking-widest text-slate-400" }, "Menu"),
@@ -2591,7 +2510,9 @@ html.dark body .dark\\:bg-\\[\\#0e142b\\] * {
                         React.createElement("p", { className: "text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed" }, "Track your money daily and watch your wealth grow."))))));
     }
     function Header({ onMenu, onAdd }) {
-        const isDark = document.documentElement.classList.contains('dark');
+        const { state } = _ucc2(_AC2) || { state: null };
+        const [alertsOpen, setAlertsOpen] = _s2(false);
+        const alerts = _m2(() => computeAlerts(state), [state]);
         return (React.createElement("header", { className: "sticky top-0 z-30 bg-white/80 dark:bg-[#0b1020]/80 backdrop-blur-lg border-b border-slate-200/70 dark:border-white/5" },
             React.createElement("div", { className: "flex items-center justify-between px-4 sm:px-6 py-3" },
                 React.createElement("div", { className: "flex items-center gap-3" },
@@ -2617,14 +2538,47 @@ html.dark body .dark\\:bg-\\[\\#0e142b\\] * {
                         className: "sm:hidden w-10 h-10 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-center shadow-lg shadow-emerald-600/20 cursor-pointer"
                     },
                         React.createElement(_I2.Plus, { className: "w-5 h-5" })),
-                    React.createElement("button", { "aria-label": "Notifications", className: "relative w-10 h-10 rounded-xl flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/5" },
-                        React.createElement(_I2.Bell, { className: "w-5 h-5" }),
-                        React.createElement("span", { className: "absolute top-2 right-2 w-2 h-2 rounded-full bg-rose-500" }))))));
+                    React.createElement("div", { className: "relative" },
+                        React.createElement("button", { type: "button", "aria-label": alerts.length ? `Alerts (${alerts.length})` : 'Alerts', "aria-haspopup": "true", 'aria-expanded': alertsOpen, onClick: () => setAlertsOpen(o => !o), className: `relative w-10 h-10 rounded-xl flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/5 transition ${alertsOpen ? 'bg-slate-100 dark:bg-white/10' : ''}` },
+                            React.createElement(_I2.Bell, { className: "w-5 h-5" }),
+                            alerts.length > 0 && React.createElement("span", { className: "absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center border-2 border-white dark:border-[#0b1020]" }, alerts.length > 9 ? '9+' : String(alerts.length))),
+                        alertsOpen && React.createElement(React.Fragment, null,
+                            React.createElement("div", { className: "fixed inset-0 z-20", onClick: () => setAlertsOpen(false), "aria-hidden": "true" }),
+                            React.createElement("div", { className: "absolute right-0 top-12 w-[320px] max-w-[90vw] bg-white dark:bg-[#121831] border border-slate-200 dark:border-white/10 rounded-2xl shadow-card z-40 overflow-hidden animate-scale-in", role: "menu", "aria-label": "Alerts" },
+                                React.createElement("div", { className: "px-4 py-3 border-b border-slate-200 dark:border-white/10 flex items-center justify-between" },
+                                    React.createElement("p", { className: "font-display font-bold text-sm" }, "Alerts"),
+                                    alerts.length > 0 && React.createElement("span", { className: "text-[10px] font-semibold px-2 py-0.5 rounded-full bg-rose-50 text-rose-600 dark:bg-rose-500/10 dark:text-rose-400" }, `${alerts.length}`)),
+                                React.createElement("div", { className: "max-h-80 overflow-y-auto p-2" },
+                                    alerts.length === 0
+                                        ? React.createElement("p", { className: "text-sm text-slate-500 dark:text-slate-400 text-center py-6" }, "You're all caught up \u2705")
+                                        : alerts.map((a, i) => React.createElement("div", { key: i, role: "menuitem", className: `flex gap-3 p-3 rounded-xl mb-1 ${a.tone === 'danger' ? 'bg-rose-50 dark:bg-rose-500/10' : 'bg-amber-50 dark:bg-amber-500/10'}` },
+                                            React.createElement("span", { className: "text-base leading-none" }, a.icon),
+                                            React.createElement("p", { className: `text-xs leading-relaxed ${a.tone === 'danger' ? 'text-rose-700 dark:text-rose-300' : 'text-amber-700 dark:text-amber-300'}` }, a.text)))))))))));
     }
     function AppShell({ state, setState }) {
         const { route, navigate } = _uhr2();
         const [sidebarOpen, setSidebarOpen] = _s2(false);
         const [addOpen, setAddOpen] = _s2(false);
+        // Merge the toast API from the outer ToastProvider into the app context.
+        // (Re-providing the same context here used to wipe out pushToast, which broke
+        // every toast and left modals open after saving.)
+        const outerCtx = _ucc2(_AC2) || {};
+        // Keyboard shortcut: press "n" to open the Add Transaction modal.
+        _e2(() => {
+            const onKey = (e) => {
+                if (e.key !== 'n' || e.metaKey || e.ctrlKey || e.altKey)
+                    return;
+                const el = e.target;
+                if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable))
+                    return;
+                if (document.querySelector('[role="dialog"]'))
+                    return;
+                e.preventDefault();
+                setAddOpen(true);
+            };
+            window.addEventListener('keydown', onKey);
+            return () => window.removeEventListener('keydown', onKey);
+        }, []);
         const currency = state.settings?.currency || 'INR';
         const renderPage = () => {
             if (route === '/' || route === '/dashboard')
@@ -2643,7 +2597,7 @@ html.dark body .dark\\:bg-\\[\\#0e142b\\] * {
                 return React.createElement(_St2, null);
             return React.createElement(_D2, null);
         };
-        return (React.createElement(_AC2.Provider, { value: { state, setState } },
+        return (React.createElement(_AC2.Provider, { value: { state, setState, pushToast: outerCtx.pushToast } },
             React.createElement("div", { className: "flex min-h-screen" },
                 React.createElement(Sidebar, { route: route, navigate: navigate, open: sidebarOpen, setOpen: setSidebarOpen }),
                 React.createElement("div", { className: "flex-1 min-w-0 flex flex-col" },
@@ -2658,7 +2612,7 @@ html.dark body .dark\\:bg-\\[\\#0e142b\\] * {
                         const I = n.icon;
                         return (React.createElement("a", { key: n.path, href: '#' + n.path, className: `flex flex-col items-center gap-0.5 py-1.5 rounded-xl transition ${active ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'}` },
                             React.createElement(I, { className: "w-5 h-5" }),
-                            React.createElement("span", { className: "text-[10px] font-semibold" }, n.label.split(' ')[0])));
+                            React.createElement("span", { className: "text-[10px] font-semibold" }, n.short || n.label.split(' ')[0])));
                     }))),
                 React.createElement(_ATM2, {
                     key: "add-transaction-modal",
@@ -2732,7 +2686,8 @@ window.addEventListener('error', function(e){
   var box=document.getElementById('ffm-startup-error');
   var text=document.getElementById('ffm-startup-error-text');
   if(box && text && !document.getElementById('root').children.length){
-    text.textContent='JavaScript error: '+(e.message||'Unknown error')+' Please check your internet connection and reload.';
+    var msg=(e.message||'Unknown error').replace(/[.\s]+$/,'');
+    text.textContent='JavaScript error: '+msg+'. Please check your internet connection and reload.';
     box.style.display='flex';
   }
 });
