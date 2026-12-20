@@ -19,7 +19,7 @@ A fast, privacy-first personal finance manager that runs entirely in your browse
 - **Loans & EMIs** — amortization-aware debt tracker (home, car, personal, credit): summary cards for total outstanding, monthly EMIs and a **debt-free ETA** (months + interest still to pay), per-loan payoff stats, and one-tap **Pay EMI** that logs the expense, reduces principal and rolls the due date forward. A dashboard **Money Calendar** lines up the next 30 days of bills, EMIs and expected salary (auto-detected from your recurring income), EMIs due within 3 days raise a header alert, and the add-transaction form warns when the amount looks like a duplicate.
 - **Built from real-world money research** (what people actually struggle with):
   - **Net Worth** card — cash balance less outstanding debt, with a cash/debt breakdown (Mint/Monarch style).
-  - **Safe to Spend** — remaining budget ÷ days left in the month, the number Rocket Money and YNAB users check daily.
+  - **Safe to Spend** — remaining budget ÷ days left in the month, the number Rocket Money and YNAB users check daily, with a **"Try a purchase"** box that instantly shows what a purchase does to your daily allowance.
   - **Spending vs last month** — calendar-month delta with the top 3 category movers and ▲/▼ trend arrows (Mint-style).
   - **Budget rollover** — last month's unused limit carries forward with a "+X carried over" chip (Goodbudget/YNAB envelopes).
   - **Payoff Planner** — simulations of the **avalanche** (highest rate first) vs **snowball** (smallest balance first) debt strategies with an extra-payment dial; only ~13% of people know these methods.
