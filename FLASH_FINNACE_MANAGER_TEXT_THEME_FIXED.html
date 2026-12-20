@@ -2232,6 +2232,12 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
         // Net worth = cash balance less outstanding debt (Mint/Monarch style)
         const debtTotal = (state.debts || []).reduce((a, d) => a + (Number(d.outstanding) || 0), 0);
         const netWorth = f.balance - debtTotal;
+        const sixMoStart = new Date(new Date().getFullYear(), new Date().getMonth() - 6, 1);
+        const before6 = (arr) => arr.filter(t => { const d = new Date(t.date); return !isNaN(d.getTime()) && d < sixMoStart; });
+        const balBefore6 = before6(transactions.filter(t => t.type === 'income')).reduce((a, t) => a + (Number(t.amount) || 0), 0)
+            - before6(transactions.filter(t => t.type === 'expense')).reduce((a, t) => a + (Number(t.amount) || 0), 0)
+            - before6((dailySavings || [])).reduce((a, t) => a + (Number(t.amount) || 0), 0);
+        const nwDelta = f.balance - balBefore6;
         const saveChallenge = () => {
             const remaining = Math.round((challengeTarget - savedToday) * 100) / 100;
             if (remaining <= 0)
@@ -2543,6 +2549,11 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
                         React.createElement("p", { className: `mt-2 font-display text-3xl font-bold tracking-tight ${netWorth < 0 ? 'text-rose-600 dark:text-rose-400' : ''}` }, _f1(netWorth, currency)),
                         React.createElement("p", { className: "mt-1 text-xs font-semibold text-slate-500 dark:text-slate-400" },
                             `Cash ${_f1(f.balance, currency)} \u2022 Debt ${_f1(debtTotal, currency)}`)),
+                    React.createElement("p", { className: "mt-2 text-xs font-semibold" },
+                        React.createElement("span", { className: nwDelta >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400' },
+                            `${nwDelta >= 0 ? '\u25B2 +' : '\u25BC \u2212'}${_f1(Math.abs(nwDelta), currency)}`),
+                        React.createElement("span", { className: "text-slate-400 dark:text-slate-500 font-normal" },
+                            ` since ${_ml1(sixMoStart)}`)),
                     React.createElement("p", { className: "mt-4 text-[11px] text-slate-400 dark:text-slate-500" }, "Balance less outstanding loans \u2014 your true bottom line."))),
             React.createElement("div", { className: "grid grid-cols-1 xl:grid-cols-3 gap-4" },
                 React.createElement(_C1, { className: "xl:col-span-2 p-5" },
@@ -3959,6 +3970,16 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
             return { s, due, days: window.SW.utils.daysBetween(now, due) };
         }).filter(x => x.days <= 7).sort((a, b) => a.days - b.days);
         const dueAmount = dueList.reduce((a, x) => a + (Number(x.s.amount) || 0), 0);
+        // Subscription audit (Rocket Money-style): costliest bills + bills-to-income
+        const incomeMo = (() => {
+            const cutoff = window.SW.utils.addDays(new Date(), -90);
+            const inc = (state.transactions || []).filter(t => t.type === 'income' && window.SW.utils.safeParseDate(t.date) && window.SW.utils.safeParseDate(t.date) >= cutoff)
+                .reduce((a, t) => a + (Number(t.amount) || 0), 0);
+            return Math.round((inc / 3) * 100) / 100;
+        })();
+        const topCostly = [...subs].sort((a, b) => (Number(b.amount) || 0) - (Number(a.amount) || 0)).slice(0, 3);
+        const cutYearly = Math.round(topCostly.reduce((a, s) => a + (Number(s.amount) || 0), 0) * 12 * 100) / 100;
+        const billsRatio = incomeMo > 0 ? Math.round((monthly / incomeMo) * 100) : null;
         const openAdd = () => { setForm({ name: '', amount: '', category: 'bills', day: '1', paymentMethod: 'UPI', note: '' }); setEditing(null); setErrors({}); setShowAdd(true); };
         const openEdit = (s) => { setForm({ name: s.name, amount: String(s.amount), category: s.category || 'bills', day: String(s.day || 1), paymentMethod: s.paymentMethod || 'UPI', note: s.note || '' }); setEditing(s); setErrors({}); setShowAdd(true); };
         const save = () => {
@@ -4033,6 +4054,22 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
                 React.createElement(_SC1, { label: "Monthly Committed", value: monthly, currency: currency, icon: React.createElement(_I1.Receipt, { className: "w-5 h-5 text-white" }), accent: "bg-gradient-to-br from-violet-500 to-purple-600", sub: `${subs.length} active` }),
                 React.createElement(_SC1, { label: "Per Year", value: monthly * 12, currency: currency, icon: React.createElement(_I1.Calendar, { className: "w-5 h-5 text-white" }), accent: "bg-gradient-to-br from-sky-500 to-blue-600" }),
                 React.createElement(_SC1, { label: "Due in 7 Days", value: dueAmount, currency: currency, icon: React.createElement(_I1.Fire, { className: "w-5 h-5 text-white" }), accent: "bg-gradient-to-br from-amber-500 to-orange-500", sub: `${dueList.length} bill${dueList.length === 1 ? '' : 's'} upcoming` })),
+            React.createElement(_C1, { className: "p-5" },
+                React.createElement("div", { className: "flex flex-col sm:flex-row sm:items-center justify-between gap-4" },
+                    React.createElement("div", null,
+                        React.createElement("h3", { className: "font-display text-lg font-bold" }, "Subscription Audit"),
+                        React.createElement("p", { className: "text-xs text-slate-500 dark:text-slate-400 mt-0.5" }, "86% of people review subscriptions regularly \u2014 here's yours")),
+                    React.createElement("div", { className: "flex items-center gap-3" },
+                        billsRatio !== null
+                            ? React.createElement("span", { className: `text-xs font-bold px-2.5 py-1 rounded-lg whitespace-nowrap ${billsRatio <= 50 ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400' : 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400'}` },
+                                `Bills-to-income ${billsRatio}% \u00B7 ${billsRatio <= 50 ? 'healthy' : 'heavy load'}`)
+                            : React.createElement("span", { className: "text-xs font-semibold text-slate-400" }, "Add income to compare"))),
+                subs.length > 0 && React.createElement("div", { className: "mt-4 pt-4 border-t border-slate-100 dark:border-white/5 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm" },
+                    topCostly.map(s => (React.createElement("span", { key: s.id, className: "inline-flex items-center gap-1.5 font-medium" },
+                        s.name,
+                        React.createElement("span", { className: "text-xs text-slate-500 dark:text-slate-400" }, `${_f1(Number(s.amount) * 12, currency)}/yr`)))),
+                    React.createElement("span", { className: "text-xs font-bold text-emerald-600 dark:text-emerald-400" },
+                        `Cut these ${topCostly.length} \u2192 ${_f1(cutYearly, currency)}/yr back`))),
             React.createElement("div", { className: "grid grid-cols-1 md:grid-cols-2 gap-4" },
                 subs.length === 0 && (React.createElement(_C1, { className: "md:col-span-2 p-10" },
                     React.createElement(_ES1, { title: "No subscriptions yet", subtitle: "Track recurring bills like rent, Netflix or phone plans so they never surprise you.", action: React.createElement("button", { onClick: openAdd, className: "px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold" }, "Add Subscription") }))),
