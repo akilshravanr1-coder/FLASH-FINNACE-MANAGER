@@ -13,6 +13,10 @@ A fast, privacy-first personal finance manager that runs entirely in your browse
 - **Settings** — light/dark/system theme, currency (INR / USD / EUR), JSON backup & restore, CSV export, demo-data reset.
 - **Alerts** — the header bell shows real notifications: budgets nearing or exceeding their limit, and goals approaching or missing their deadline.
 - **Keyboard shortcut** — press `n` anywhere (outside of form fields) to open the Add Transaction modal; `Esc` closes it.
+- **AI Assistant (Ask AI)** — a floating chat drawer that analyzes your spending and answers money questions:
+  - **Offline quick-stats mode** (no key needed): spending/income/balance/savings answers, budget status, goal progress, top categories.
+  - **AI mode**: bring your own API key (OpenAI-compatible or Google Gemini) in **Settings → AI Assistant** and the assistant gains full conversation — including **tool calling to record transactions, daily savings, and budgets** from chat, with every action validated and confirmed.
+  - Your key is stored only in your browser (`flashfm.ai.config`, kept out of JSON backups) and requests go directly to the provider.
 
 ## Running it
 
@@ -54,6 +58,7 @@ The single HTML file is organized into isolated IIFE modules exposed on `window.
 | `storage` | async storage abstraction (`localStorage` ↔ `window.storage`) |
 | `hooks` | `useFinancials`, `useThemeControl`, `useHashRoute` |
 | `ui` | icons, cards, modals, toasts, error boundary, chart hook |
+| `assistant` | AI chat dock, OpenAI/Gemini adapters, tool calling, offline quick-stats |
 | `pages` | dashboard, transactions, budgets, goals, savings, reports, settings |
 | `app` | sidebar, header (alerts), app shell, root |
 

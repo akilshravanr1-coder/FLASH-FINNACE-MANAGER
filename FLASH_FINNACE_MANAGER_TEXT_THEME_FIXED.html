@@ -900,6 +900,542 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
 </script>
 
 <!-- ============================================================
+     MODULE 5.5: assistant.js
+     AI finance assistant: chat dock, provider adapters (OpenAI /
+     Gemini), tool-calling, offline quick-stats fallback
+     ============================================================ -->
+<script>
+(function () {
+    'use strict';
+    const { useState: _sa, useEffect: _ea, useRef: _ra } = React;
+    const { Icon: _IA, AppCtx: _ACa, useApp: _uaa, Card: _CardA } = window.SW.ui;
+    const { fmtCurrency: _fa, uid: _uax, validateTransaction: _vta, validateSaving: _vsa, validateBudget: _vba, startOfMonth: _soma, endOfMonth: _eoma, toISODate: _tia, safeSum: _ssa, safeDiv: _sda, formatDateLong: _fdla, daysBetween: _dba, CURRENCIES: _Ca } = window.SW.utils;
+    const { EXPENSE_CATS: _ECa, INCOME_CATS: _ICa, catById: _cba } = window.SW.data;
+
+    /* ---------- Config & chat persistence (kept out of the main app state) ---------- */
+    const AI_CFG_KEY = 'flashfm.ai.config';
+    const CHAT_KEY = 'flashfm.chat.v1';
+    const DEFAULT_CFG = { provider: 'openai', apiKey: '', model: '', baseUrl: 'https://api.openai.com/v1' };
+    const DEFAULT_MODELS = { openai: 'gpt-4o-mini', gemini: 'gemini-2.5-flash' };
+    const loadCfg = () => {
+        try {
+            const raw = window.localStorage.getItem(AI_CFG_KEY);
+            if (raw) return { ...DEFAULT_CFG, ...JSON.parse(raw) };
+        } catch (_) { }
+        return { ...DEFAULT_CFG };
+    };
+    const saveCfg = (cfg) => {
+        try { window.localStorage.setItem(AI_CFG_KEY, JSON.stringify(cfg)); } catch (_) { }
+    };
+    const loadChat = () => {
+        try {
+            const raw = window.localStorage.getItem(CHAT_KEY);
+            if (raw) {
+                const arr = JSON.parse(raw);
+                if (Array.isArray(arr)) return arr.slice(-40);
+            }
+        } catch (_) { }
+        return [];
+    };
+    const saveChat = (msgs) => {
+        try { window.localStorage.setItem(CHAT_KEY, JSON.stringify(msgs.slice(-40))); } catch (_) { }
+    };
+    const clearChat = () => {
+        try { window.localStorage.removeItem(CHAT_KEY); } catch (_) { }
+    };
+
+    /* ---------- Financial snapshot for the system prompt ---------- */
+    const buildSnapshot = (state) => {
+        const now = new Date();
+        const cur = state.settings?.currency || 'INR';
+        const s = _soma(now), e = _eoma(now);
+        const txs = state.transactions || [];
+        const inMonth = (d) => { const t = new Date(d); return !isNaN(t.getTime()) && t >= s && t <= e; };
+        const income = _ssa(txs.filter(t => t.type === 'income' && inMonth(t.date)));
+        const expense = _ssa(txs.filter(t => t.type === 'expense' && inMonth(t.date)));
+        const savedMonth = _ssa((state.dailySavings || []).filter(x => x.kind !== 'used' && inMonth(x.date)));
+        const totalIncome = _ssa(txs.filter(t => t.type === 'income'));
+        const totalExpense = _ssa(txs.filter(t => t.type === 'expense'));
+        const totalSaved = _ssa((state.dailySavings || []).filter(x => x.kind !== 'used'));
+        const balance = totalIncome - totalExpense - totalSaved;
+        const monthLabel = now.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+        const byCat = {};
+        txs.filter(t => t.type === 'expense' && inMonth(t.date)).forEach(t => {
+            byCat[t.category] = (byCat[t.category] || 0) + (Number(t.amount) || 0);
+        });
+        const top = Object.entries(byCat).sort((a, b) => b[1] - a[1]).slice(0, 5)
+            .map(([id, amt]) => `${_cba(id, 'expense').name}: ${_fa(amt, cur)}`).join(', ') || 'none yet';
+        const budgets = (state.budgets || []).filter(b => b.month === _tia(s)).map(b => {
+            const spent = _ssa(txs.filter(t => t.type === 'expense' && t.category === b.category && inMonth(t.date)));
+            const pct = b.amount > 0 ? Math.round((spent / b.amount) * 100) : 0;
+            return `${_cba(b.category, 'expense').name}: ${_fa(spent, cur)} of ${_fa(b.amount, cur)} (${pct}%)`;
+        });
+        const goals = (state.goals || []).map(g => `${g.name}: ${_fa(g.current, cur)} of ${_fa(g.target, cur)}` +
+            (g.deadline ? `, deadline ${g.deadline}` : '') + (g.current >= g.target ? ' [COMPLETE]' : ''));
+        const recent = [...txs].sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 8).map(t =>
+            `${t.date} · ${t.type} · ${_cba(t.category, t.type).name} · ${t.description} · ${_fa(t.amount, cur)}`);
+        return [
+            `Date: ${now.toISOString().slice(0, 10)} · Currency: ${cur} (${(_Ca[cur] || _Ca.INR).symbol})`,
+            `This month (${monthLabel}): income ${_fa(income, cur)}, expenses ${_fa(expense, cur)}, daily savings ${_fa(savedMonth, cur)}, net ${_fa(income - expense, cur)}`,
+            `All time: income ${_fa(totalIncome, cur)}, expenses ${_fa(totalExpense, cur)}, total saved ${_fa(totalSaved, cur)}, balance ${_fa(balance, cur)}`,
+            `Top spending this month: ${top}`,
+            `Budgets this month: ${budgets.length ? budgets.join('; ') : 'none set'}`,
+            `Goals: ${goals.length ? goals.join('; ') : 'none set'}`,
+            `Recent transactions (newest first): ${recent.length ? recent.join('; ') : 'none'}`,
+        ].join('\n');
+    };
+
+    /* ---------- Tools ---------- */
+    const TOOLS = [
+        {
+            name: 'add_transaction',
+            description: 'Record an income or expense transaction in the user\'s ledger.',
+            parameters: {
+                type: 'object',
+                properties: {
+                    type: { type: 'string', enum: ['expense', 'income'], description: 'Whether money came in or went out' },
+                    amount: { type: 'number', description: 'Positive amount in the user currency' },
+                    category: { type: 'string', description: 'Category id or name, e.g. "food", "Salary", "transport", "shopping"' },
+                    description: { type: 'string', description: 'Short human description, e.g. "Lunch at cafe"' },
+                    date: { type: 'string', description: 'YYYY-MM-DD, defaults to today' },
+                    paymentMethod: { type: 'string', description: 'One of: Cash, UPI, Credit Card, Debit Card, Bank Transfer, Wallet' },
+                    note: { type: 'string', description: 'Optional extra note' },
+                },
+                required: ['type', 'amount', 'category', 'description'],
+            },
+        },
+        {
+            name: 'add_saving',
+            description: 'Record a daily savings entry (money the user set aside today).',
+            parameters: {
+                type: 'object',
+                properties: {
+                    amount: { type: 'number', description: 'Positive amount saved' },
+                    date: { type: 'string', description: 'YYYY-MM-DD, defaults to today' },
+                    note: { type: 'string', description: 'Optional note' },
+                },
+                required: ['amount'],
+            },
+        },
+        {
+            name: 'create_budget',
+            description: 'Set or update a monthly budget limit for a spending category (current month).',
+            parameters: {
+                type: 'object',
+                properties: {
+                    category: { type: 'string', description: 'Expense category id or name, e.g. "food"' },
+                    amount: { type: 'number', description: 'Monthly limit amount' },
+                },
+                required: ['category', 'amount'],
+            },
+        },
+    ];
+    const resolveCategory = (raw, type) => {
+        const want = String(raw || '').trim().toLowerCase();
+        const list = type === 'income' ? _ICa : _ECa;
+        const other = type === 'income' ? _ECa : _ICa;
+        return list.find(c => c.id === want || c.name.toLowerCase() === want)
+            || other.find(c => c.id === want || c.name.toLowerCase() === want)
+            || { id: 'other', name: 'Other', color: '#64748b', emoji: '📦' };
+    };
+
+    const buildSystemPrompt = (state) => [
+        'You are Flash, the built-in finance assistant of Flash Finance Manager (a personal finance app).',
+        'Help the user understand and manage their money. Be concise and practical: usually under 120 words, using short paragraphs or bullet lists.',
+        'Format money in the user\'s currency. Never invent numbers - only use the snapshot below or values the user gives you.',
+        'You can make changes with tools: add_transaction (record income/expense), add_saving (record a daily saving), create_budget (set a monthly category limit). When the user asks to record, save, or budget something, call the appropriate tool, then confirm what you did in one short line.',
+        'If the user asks for financial advice, base it on the snapshot, keep it practical, and briefly note that you are not a licensed advisor.',
+        '',
+        'FINANCIAL SNAPSHOT:',
+        buildSnapshot(state),
+    ].join('\n');
+
+    /* ---------- HTTP helpers ---------- */
+    const httpError = async (res) => {
+        let detail = '';
+        try { detail = (await res.text()).slice(0, 300); } catch (_) { }
+        if (res.status === 401 || res.status === 403) return 'Invalid API key (HTTP ' + res.status + '). Check it in Settings \u2192 AI Assistant.';
+        if (res.status === 429) return 'Rate limited by the AI provider (HTTP 429). Try again in a moment.';
+        if (res.status === 404) return 'Model or endpoint not found (HTTP 404). Check the model name in Settings.';
+        return 'AI request failed (HTTP ' + res.status + ').' + (detail ? ' ' + detail : '');
+    };
+
+    /* ---------- Provider adapters (both support tool/function calling) ---------- */
+    const callOpenAI = async (cfg, sys, history, exec) => {
+        const base = String(cfg.baseUrl || DEFAULT_CFG.baseUrl).replace(/\/+$/, '');
+        const model = cfg.model || DEFAULT_MODELS.openai;
+        let convo = history.map(m => ({ role: m.role, content: m.content }));
+        for (let step = 0; step < 4; step++) {
+            const res = await fetch(base + '/chat/completions', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + cfg.apiKey },
+                body: JSON.stringify({
+                    model,
+                    messages: [{ role: 'system', content: sys }, ...convo],
+                    tools: TOOLS.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })),
+                    tool_choice: 'auto',
+                    temperature: 0.4,
+                }),
+            });
+            if (!res.ok) throw new Error(await httpError(res));
+            const data = await res.json();
+            const msg = data.choices && data.choices[0] && data.choices[0].message;
+            if (!msg) throw new Error('Unexpected response from the AI provider.');
+            if (msg.tool_calls && msg.tool_calls.length) {
+                convo.push({ role: 'assistant', content: msg.content || null, tool_calls: msg.tool_calls });
+                for (const tc of msg.tool_calls) {
+                    let args = {};
+                    try { args = JSON.parse((tc.function && tc.function.arguments) || '{}'); } catch (_) { }
+                    const result = exec(tc.function && tc.function.name, args);
+                    convo.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(result) });
+                }
+                continue;
+            }
+            return msg.content || '';
+        }
+        return 'I could not finish that (too many tool steps). Please try again.';
+    };
+    const callGemini = async (cfg, sys, history, exec) => {
+        const model = cfg.model || DEFAULT_MODELS.gemini;
+        const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent';
+        let convo = history.map(m => ({ role: m.role === 'user' ? 'user' : 'model', parts: [{ text: m.content }] }));
+        for (let step = 0; step < 4; step++) {
+            const res = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.apiKey },
+                body: JSON.stringify({
+                    systemInstruction: { parts: [{ text: sys }] },
+                    contents: convo,
+                    tools: [{ functionDeclarations: TOOLS.map(t => ({ name: t.name, description: t.description, parameters: t.parameters })) }],
+                }),
+            });
+            if (!res.ok) throw new Error(await httpError(res));
+            const data = await res.json();
+            const parts = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
+            const calls = parts.filter(p => p.functionCall);
+            const textParts = parts.filter(p => p.text).map(p => p.text).join('\n');
+            if (calls.length) {
+                convo.push({ role: 'model', parts: calls.map(p => ({ functionCall: p.functionCall })) });
+                for (const p of calls) {
+                    const result = exec(p.functionCall.name, p.functionCall.args || {});
+                    convo.push({ role: 'tool', parts: [{ functionResponse: { name: p.functionCall.name, response: result } }] });
+                }
+                continue;
+            }
+            return textParts || '';
+        }
+        return 'I could not finish that (too many tool steps). Please try again.';
+    };
+
+    /* ---------- Offline quick-stats answers (no API key required) ---------- */
+    const localAnswer = (raw, state) => {
+        const q = String(raw || '').toLowerCase();
+        const now = new Date();
+        const cur = state.settings?.currency || 'INR';
+        const s = _soma(now), e = _eoma(now);
+        const txs = state.transactions || [];
+        const inMonth = (d) => { const t = new Date(d); return !isNaN(t.getTime()) && t >= s && t <= e; };
+        const income = _ssa(txs.filter(t => t.type === 'income' && inMonth(t.date)));
+        const expense = _ssa(txs.filter(t => t.type === 'expense' && inMonth(t.date)));
+        const savedMonth = _ssa((state.dailySavings || []).filter(x => x.kind !== 'used' && inMonth(x.date)));
+        const monthLabel = now.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+        if (/^(hi|hello|hey|yo|namaste)\b/.test(q)) {
+            return 'Hi! I\u2019m Flash \u26A1 Your finance assistant. Ask me things like:\n\u2022 "How much did I spend this month?"\n\u2022 "Am I over budget?"\n\u2022 "Show my savings goals"\n\nTip: add an AI API key in Settings \u2192 AI Assistant and I can also record transactions for you from chat.';
+        }
+        if (/(what can you|help|how do|who are)/.test(q)) {
+            return 'I can answer questions about your money right now:\n\u2022 Spending, income, balance and savings for this month\n\u2022 Budget status per category\n\u2022 Savings goal progress\n\u2022 Where your money went (top categories)\n\nWith an AI key (Settings \u2192 AI Assistant) I become a full chat assistant that can add transactions, savings and budgets for you.';
+        }
+        const cat = [..._ECa].find(c => q.includes(c.name.toLowerCase()) || q.includes(c.id));
+        if (cat && /(spend|spent|cost|expense|how much|burn)/.test(q)) {
+            const amt = _ssa(txs.filter(t => t.type === 'expense' && t.category === cat.id && inMonth(t.date)));
+            return `You spent ${_fa(amt, cur)} on ${cat.name} this month (${monthLabel}). Overall spending this month: ${_fa(expense, cur)}.`;
+        }
+        if (/(budget|limit|overspend)/.test(q)) {
+            const bs = (state.budgets || []).filter(b => b.month === _tia(s));
+            if (!bs.length) return `You have no budgets set for ${monthLabel}. Create one on the Budgets page and I\u2019ll track it here.`;
+            const lines = bs.map(b => {
+                const spent = _ssa(txs.filter(t => t.type === 'expense' && t.category === b.category && inMonth(t.date)));
+                const pct = b.amount > 0 ? Math.round((spent / b.amount) * 100) : 0;
+                const flag = pct >= 100 ? ' \u26A4\ufe0f over budget' : pct >= 80 ? ' \u26A0\ufe0f getting close' : ' \u2705';
+                return `\u2022 ${_cba(b.category, 'expense').name}: ${_fa(spent, cur)} / ${_fa(b.amount, cur)} (${pct}%)${flag}`;
+            });
+            return `Budget status for ${monthLabel}:\n${lines.join('\n')}`;
+        }
+        if (/(goal|target|dream|deadline)/.test(q)) {
+            const gs = state.goals || [];
+            if (!gs.length) return 'You have no savings goals yet. Create one on the Savings Goals page.';
+            const lines = gs.map(g => {
+                const pct = g.target > 0 ? Math.round((g.current / g.target) * 100) : 0;
+                const left = Math.max(0, g.target - g.current);
+                return `\u2022 ${g.name}: ${_fa(g.current, cur)} of ${_fa(g.target, cur)} (${pct}%) \u2014 ${_fa(left, cur)} to go` + (g.deadline ? `, deadline ${g.deadline}` : '');
+            });
+            return `Your savings goals:\n${lines.join('\n')}`;
+        }
+        if (/(saving|saved|streak|set aside|put aside)/.test(q)) {
+            let streak = 0;
+            for (let i = 0; i < 365; i++) {
+                const iso = _tia(new Date(now.getFullYear(), now.getMonth(), now.getDate() - i));
+                if ((state.dailySavings || []).some(x => x.date === iso && x.kind !== 'used' && Number(x.amount) > 0)) streak++;
+                else break;
+            }
+            const total = _ssa((state.dailySavings || []).filter(x => x.kind !== 'used'));
+            return `This month you saved ${_fa(savedMonth, cur)} \u2014 all-time savings: ${_fa(total, cur)}. Current streak: ${streak} day${streak === 1 ? '' : 's'} \u{1F525}`;
+        }
+        if (/(income|earned|earnings|salary|revenue|inflow)/.test(q)) {
+            return `Income this month (${monthLabel}): ${_fa(income, cur)}. Expenses: ${_fa(expense, cur)}. Net: ${_fa(income - expense, cur)}.`;
+        }
+        if (/(balance|left|remaining|net worth|how much do i have)/.test(q)) {
+            const totalIncome = _ssa(txs.filter(t => t.type === 'income'));
+            const totalExpense = _ssa(txs.filter(t => t.type === 'expense'));
+            const totalSaved = _ssa((state.dailySavings || []).filter(x => x.kind !== 'used'));
+            return `Your balance (all-time income \u2212 expenses \u2212 savings) is ${_fa(totalIncome - totalExpense - totalSaved, cur)}.`;
+        }
+        if (/(spend|spent|expense|top|categor|where.*money|outflow|used)/.test(q)) {
+            const byCat = {};
+            txs.filter(t => t.type === 'expense' && inMonth(t.date)).forEach(t => {
+                byCat[t.category] = (byCat[t.category] || 0) + (Number(t.amount) || 0);
+            });
+            const rows = Object.entries(byCat).sort((a, b) => b[1] - a[1]).slice(0, 5)
+                .map(([id, amt], i) => `${i + 1}. ${_cba(id, 'expense').name} \u2014 ${_fa(amt, cur)}`);
+            if (!rows.length) return `No expenses recorded this month (${monthLabel}).`;
+            return `You spent ${_fa(expense, cur)} this month (${monthLabel}). Top categories:\n${rows.join('\n')}`;
+        }
+        return 'I can help with your finances \u2014 try "How much did I spend this month?", "Am I over budget?" or "Show my goals".\n\nFor a full AI conversation (and to add transactions from chat), add an API key in Settings \u2192 AI Assistant.';
+    };
+
+    /* ---------- Settings card (rendered inside the Settings page) ---------- */
+    function AiSettingsCard() {
+        const ctx = React.useContext(_ACa);
+        const [cfg, setCfg] = _sa(() => loadCfg());
+        const [showKey, setShowKey] = _sa(false);
+        const update = (patch) => setCfg(c => ({ ...c, ...patch }));
+        const persist = () => {
+            saveCfg(cfg);
+            ctx && ctx.pushToast && ctx.pushToast('AI settings saved');
+        };
+        const removeKey = () => {
+            const next = { ...cfg, apiKey: '', model: '' };
+            setCfg(next);
+            saveCfg(next);
+            ctx && ctx.pushToast && ctx.pushToast('API key removed');
+        };
+        const isGem = cfg.provider === 'gemini';
+        return (React.createElement(_CardA, { className: "p-5" },
+            React.createElement("div", { className: "flex items-start justify-between flex-wrap gap-3 mb-4" },
+                React.createElement("div", null,
+                    React.createElement("h3", { className: "font-display text-lg font-bold" }, "AI Assistant"),
+                    React.createElement("p", { className: "text-xs text-slate-500 dark:text-slate-400 mt-1" }, "Chat with Flash to analyze your spending \u2014 and record transactions by asking.")),
+                React.createElement("span", { className: `text-[11px] font-semibold px-2.5 py-1 rounded-full ${cfg.apiKey ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400' : 'bg-slate-100 text-slate-600 dark:bg-white/5 dark:text-slate-400'}` },
+                    cfg.apiKey ? 'AI mode on' : 'Offline mode')),
+            React.createElement("div", { className: "space-y-4" },
+                React.createElement("div", null,
+                    React.createElement("label", { className: "text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider" }, "Provider"),
+                    React.createElement("div", { className: "mt-2 grid grid-cols-2 gap-2 p-1 bg-slate-100 dark:bg-white/5 rounded-xl" },
+                        [{ k: 'openai', l: 'OpenAI' }, { k: 'gemini', l: 'Google Gemini' }].map(p => (React.createElement("button", { key: p.k, type: "button", onClick: () => update({ provider: p.k, model: '' }), className: `py-2.5 rounded-lg text-sm font-semibold transition ${cfg.provider === p.k ? 'bg-white dark:bg-[#1a2142] shadow-soft text-emerald-700 dark:text-emerald-300' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'}` }, p.l))))),
+                React.createElement("div", null,
+                    React.createElement("label", { className: "text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider" }, "API key"),
+                    React.createElement("div", { className: "mt-2 flex gap-2" },
+                        React.createElement("input", { type: showKey ? "text" : "password", value: cfg.apiKey, onChange: e => update({ apiKey: e.target.value }), placeholder: isGem ? 'AIza...' : 'sk-...', autoComplete: "off", spellCheck: false, className: "flex-1 min-w-0 px-4 py-2.5 rounded-xl text-sm focus-ring" }),
+                        React.createElement("button", { type: "button", onClick: () => setShowKey(v => !v), className: "px-3 py-2.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/10" }, showKey ? 'Hide' : 'Show'))),
+                React.createElement("div", { className: "grid grid-cols-1 sm:grid-cols-2 gap-3" },
+                    React.createElement("div", null,
+                        React.createElement("label", { className: "text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider" }, "Model"),
+                        React.createElement("input", { type: "text", value: cfg.model, onChange: e => update({ model: e.target.value }), placeholder: DEFAULT_MODELS[cfg.provider], className: "mt-2 w-full px-4 py-2.5 rounded-xl text-sm focus-ring" })),
+                    !isGem && React.createElement("div", null,
+                        React.createElement("label", { className: "text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider" }, "Base URL"),
+                        React.createElement("input", { type: "text", value: cfg.baseUrl, onChange: e => update({ baseUrl: e.target.value }), placeholder: DEFAULT_CFG.baseUrl, spellCheck: false, className: "mt-2 w-full px-4 py-2.5 rounded-xl text-sm focus-ring" }))),
+                React.createElement("div", { className: "flex flex-wrap items-center gap-3 pt-1" },
+                    React.createElement("button", { type: "button", onClick: persist, className: "px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-lg shadow-emerald-600/20" }, "Save"),
+                    cfg.apiKey && React.createElement("button", { type: "button", onClick: removeKey, className: "px-4 py-2.5 rounded-xl text-sm font-semibold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-500/10 hover:bg-rose-100 dark:hover:bg-rose-500/20" }, "Remove key"),
+                    React.createElement("a", { href: isGem ? 'https://aistudio.google.com/apikey' : 'https://platform.openai.com/api-keys', target: "_blank", rel: "noreferrer", className: "text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:underline" }, isGem ? 'Get a Gemini key \u2197' : 'Get an OpenAI key \u2197')),
+                React.createElement("p", { className: "text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed" },
+                    "Your key is stored only in this browser and requests go directly to the provider \u2014 never to any other server. Without a key the assistant stays in offline quick-stats mode."))));
+    }
+
+    /* ---------- Chat dock (floating button + drawer) ---------- */
+    const SendIcon = (p) => (React.createElement("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", ...p },
+        React.createElement("path", { d: "M22 2L11 13" }),
+        React.createElement("path", { d: "M22 2l-7 20-4-9-9-4 20-7z" })));
+    function AssistantDock() {
+        const { state, setState, pushToast } = _uaa();
+        const [open, setOpen] = _sa(false);
+        const [messages, setMessages] = _sa(() => loadChat());
+        const [input, setInput] = _sa('');
+        const [busy, setBusy] = _sa(false);
+        const listRef = _ra(null);
+        const inputRef = _ra(null);
+        const cfg = loadCfg();
+        _ea(() => { saveChat(messages); }, [messages]);
+        _ea(() => { if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight; }, [messages, busy]);
+        _ea(() => { if (open && inputRef.current) inputRef.current.focus(); }, [open]);
+        _ea(() => {
+            if (!open) return;
+            const onKey = (e) => {
+                if (e.key !== 'Escape') return;
+                if (document.querySelector('[role="dialog"]:not([aria-label="Flash Assistant"])')) return;
+                setOpen(false);
+            };
+            window.addEventListener('keydown', onKey);
+            return () => window.removeEventListener('keydown', onKey);
+        }, [open]);
+        const pushMsg = (m) => setMessages(prev => [...prev, m].slice(-60));
+
+        const executeTool = (name, args) => {
+            try {
+                const cur = state.settings?.currency || 'INR';
+                if (name === 'add_transaction') {
+                    const type = args.type === 'income' ? 'income' : 'expense';
+                    const amount = Number(args.amount);
+                    const cat = resolveCategory(args.category, type);
+                    const tx = {
+                        id: _uax(), type, amount, category: cat.id,
+                        date: args.date || _tia(new Date()),
+                        description: String(args.description || '').trim() || cat.name,
+                        paymentMethod: args.paymentMethod || 'UPI',
+                        note: String(args.note || '').trim(),
+                    };
+                    const errs = _vta(tx);
+                    if (errs.length) return { success: false, error: 'Invalid transaction: ' + errs.join(', ') };
+                    setState(prev => ({ ...prev, transactions: [tx, ...(prev.transactions || [])] }));
+                    pushToast && pushToast(`${type === 'income' ? 'Income' : 'Expense'} added: ${_fa(amount, cur)}`);
+                    return { success: true, message: `Added ${type} of ${_fa(amount, cur)} for "${tx.description}" (${cat.name}) on ${tx.date}.` };
+                }
+                if (name === 'add_saving') {
+                    const amount = Number(args.amount);
+                    const entry = { id: _uax(), date: args.date || _tia(new Date()), amount, note: String(args.note || '').trim() };
+                    const errs = _vsa(entry);
+                    if (errs.length) return { success: false, error: 'Invalid saving: ' + errs.join(', ') };
+                    setState(prev => ({ ...prev, dailySavings: [entry, ...(prev.dailySavings || [])] }));
+                    pushToast && pushToast(`Saving recorded: ${_fa(amount, cur)}`);
+                    return { success: true, message: `Recorded savings of ${_fa(amount, cur)} on ${entry.date}.` };
+                }
+                if (name === 'create_budget') {
+                    const amount = Number(args.amount);
+                    const cat = resolveCategory(args.category, 'expense');
+                    const month = _tia(_soma(new Date()));
+                    const budget = { id: _uax(), category: cat.id, amount, month };
+                    const errs = _vba(budget);
+                    if (errs.length) return { success: false, error: 'Invalid budget: ' + errs.join(', ') };
+                    setState(prev => {
+                        const list = prev.budgets || [];
+                        const exists = list.find(b => b.category === cat.id && b.month === month);
+                        return {
+                            ...prev,
+                            budgets: exists
+                                ? list.map(b => (b.id === exists.id ? { ...b, amount } : b))
+                                : [...list, budget],
+                        };
+                    });
+                    pushToast && pushToast(`Budget set: ${_fa(amount, cur)} for ${cat.name}`);
+                    return { success: true, message: `Budget for ${cat.name} set to ${_fa(amount, cur)} this month.` };
+                }
+                return { success: false, error: 'Unknown tool: ' + name };
+            } catch (err) {
+                return { success: false, error: String(err && err.message || err) };
+            }
+        };
+
+        const send = async (textArg) => {
+            const text = String(textArg !== undefined ? textArg : input).trim();
+            if (!text || busy) return;
+            const history = [...messages, { role: 'user', content: text, ts: Date.now() }];
+            setMessages(history);
+            setInput('');
+            setBusy(true);
+            try {
+                let reply;
+                if (cfg.apiKey) {
+                    const sys = buildSystemPrompt(state);
+                    reply = cfg.provider === 'gemini'
+                        ? await callGemini(cfg, sys, history, executeTool)
+                        : await callOpenAI(cfg, sys, history, executeTool);
+                } else {
+                    reply = localAnswer(text, state);
+                }
+                pushMsg({ role: 'assistant', content: reply, ts: Date.now() });
+            } catch (err) {
+                pushMsg({ role: 'assistant', content: '\u26A0\uFE0F ' + (err && err.message || 'Something went wrong.'), ts: Date.now(), error: true });
+            } finally {
+                setBusy(false);
+            }
+        };
+
+        const chips = ['How much did I spend this month?', 'Am I over budget?', 'Show my savings goals'];
+        const modelLabel = cfg.apiKey ? (cfg.model || DEFAULT_MODELS[cfg.provider]) + ' \u00B7 AI mode' : 'Offline quick-stats mode';
+        return (React.createElement(React.Fragment, null,
+            React.createElement("button", {
+                type: "button",
+                onClick: () => setOpen(o => !o),
+                "aria-label": open ? 'Close AI assistant' : 'Open AI assistant',
+                'aria-expanded': open,
+                className: "fixed z-[60] right-4 bottom-24 lg:bottom-6 inline-flex items-center gap-2 px-4 py-3 rounded-full bg-gradient-to-br from-emerald-500 to-teal-600 text-white font-semibold text-sm shadow-lg shadow-emerald-600/30 hover:scale-105 active:scale-95 transition cursor-pointer"
+            },
+                React.createElement(_IA.Sparkle, { className: "w-5 h-5" }),
+                React.createElement("span", { className: "hidden sm:inline" }, open ? 'Close' : 'Ask AI')),
+            open && React.createElement("div", { className: "fixed inset-0 z-[70] flex justify-end", role: "dialog", "aria-modal": "true", "aria-label": "Flash Assistant" },
+                React.createElement("div", { className: "absolute inset-0 bg-slate-900/40 backdrop-blur-sm", onClick: () => setOpen(false), "aria-hidden": "true" }),
+                React.createElement("aside", { className: "relative w-full sm:w-[420px] h-full bg-white dark:bg-[#0e142b] border-l border-slate-200 dark:border-white/10 shadow-card flex flex-col animate-slide-up" },
+                    React.createElement("div", { className: "flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-white/10" },
+                        React.createElement("div", { className: "flex items-center gap-3 min-w-0" },
+                            React.createElement("div", { className: "w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shadow-lg shadow-emerald-500/20 shrink-0" },
+                                React.createElement(_IA.Sparkle, { className: "w-4.5 h-4.5 text-white", style: { width: '18px', height: '18px' } })),
+                            React.createElement("div", { className: "min-w-0" },
+                                React.createElement("p", { className: "font-display font-bold text-sm truncate" }, "Flash Assistant"),
+                                React.createElement("p", { className: "text-[11px] text-slate-500 dark:text-slate-400 truncate" }, modelLabel))),
+                        React.createElement("div", { className: "flex items-center gap-1 shrink-0" },
+                            React.createElement("button", { type: "button", "aria-label": "Clear chat", onClick: () => { clearChat(); setMessages([]); }, className: "w-9 h-9 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-white/5" },
+                                React.createElement(_IA.Trash, { className: "w-4 h-4" })),
+                            React.createElement("button", { type: "button", "aria-label": "Close assistant", onClick: () => setOpen(false), className: "w-9 h-9 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-white/5" },
+                                React.createElement(_IA.Close, { className: "w-5 h-5" })))),
+                    React.createElement("div", { ref: listRef, className: "flex-1 overflow-y-auto px-4 py-4 space-y-3" },
+                        messages.length === 0 && React.createElement("div", { className: "space-y-4" },
+                            React.createElement("div", { className: "p-4 rounded-2xl bg-gradient-to-br from-emerald-50 to-teal-50 dark:from-emerald-500/10 dark:to-teal-500/10 border border-emerald-500/20" },
+                                React.createElement("p", { className: "text-sm leading-relaxed text-slate-700 dark:text-slate-200" },
+                                    "Hi! I\u2019m Flash \u26A1 I can analyze your spending, check budgets and goals, and \u2014 with an AI key in Settings \u2014 record transactions straight from chat.")),
+                            React.createElement("div", { className: "flex flex-wrap gap-2" }, chips.map(c => (React.createElement("button", { key: c, type: "button", onClick: () => send(c), className: "px-3 py-2 rounded-xl text-xs font-medium bg-slate-100 dark:bg-white/5 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/10 border border-slate-200 dark:border-white/10 transition" }, c))))),
+                        messages.map((m, i) => (React.createElement("div", { key: m.ts + '-' + i, className: m.role === 'user' ? 'flex justify-end' : 'flex justify-start' },
+                            React.createElement("div", { className: m.role === 'user'
+                                    ? 'max-w-[85%] px-4 py-2.5 rounded-2xl rounded-br-md bg-emerald-600 text-white text-sm leading-relaxed whitespace-pre-wrap'
+                                    : `max-w-[90%] px-4 py-2.5 rounded-2xl rounded-bl-md text-sm leading-relaxed whitespace-pre-wrap ${m.error ? 'bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-300' : 'bg-slate-100 dark:bg-white/5 text-slate-800 dark:text-slate-100'}` },
+                                m.content))),
+                        busy && React.createElement("div", { className: "flex justify-start" },
+                            React.createElement("div", { className: "px-4 py-3 rounded-2xl rounded-bl-md bg-slate-100 dark:bg-white/5 flex items-center gap-1.5" },
+                                [0, 1, 2].map(i => (React.createElement("span", { key: i, className: "w-2 h-2 rounded-full bg-slate-400 dark:bg-slate-500 animate-bounce", style: { animationDelay: (i * 0.15) + 's' } })))))),
+                    React.createElement("div", { className: "border-t border-slate-200 dark:border-white/10 p-3" },
+                        React.createElement("div", { className: "flex gap-2 items-end" },
+                            React.createElement("textarea", {
+                                ref: inputRef,
+                                value: input,
+                                onChange: e => setInput(e.target.value),
+                                onKeyDown: e => {
+                                    if (e.key === 'Enter' && !e.shiftKey) {
+                                        e.preventDefault();
+                                        send();
+                                    }
+                                },
+                                rows: 1,
+                                placeholder: "Ask about your money\u2026",
+                                "aria-label": "Message Flash",
+                                className: "flex-1 resize-none px-4 py-2.5 rounded-xl text-sm max-h-28 focus-ring"
+                            }),
+                            React.createElement("button", {
+                                type: "button",
+                                onClick: () => send(),
+                                disabled: busy || !input.trim(),
+                                "aria-label": "Send message",
+                                className: "w-11 h-11 shrink-0 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white flex items-center justify-center transition"
+                            },
+                                React.createElement(SendIcon, { className: "w-5 h-5" }))),
+                        React.createElement("p", { className: "text-[10px] text-slate-400 dark:text-slate-500 mt-2 text-center" },
+                            cfg.apiKey ? 'Flash can add transactions, savings and budgets \u2014 it will confirm before your data changes.' : 'Offline quick-stats mode \u2014 add an AI key in Settings for full chat.')))))));
+    }
+
+    window.SW.assistant = { AssistantDock, AiSettingsCard, clearChat, buildSnapshot, localAnswer, loadCfg, saveCfg };
+})();
+
+</script>
+
+<!-- ============================================================
      MODULE 6: pages.js
      Dashboard, Transactions, Budgets, Goals, Settings,
      DailySavings, Reports, Income, Expenses
@@ -912,6 +1448,7 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
     const { EXPENSE_CATS: _EC1, INCOME_CATS: _IC1, PAYMENT_METHODS: _PM1, catById: _cb1, buildDemoData: _bd1 } = window.SW.data;
     const { useFinancials: _uf1 } = window.SW.hooks;
     const { Icon: _I1, AppCtx: _AC1, useApp: _ua1, Card: _C1, SummaryCard: _SC1, AnimNum: _AN1, EmptyState: _ES1, Modal: _M1, ConfirmDialog: _CD1, useChart: _uc2, } = window.SW.ui;
+    const { AiSettingsCard: _AiC1 } = window.SW.assistant;
     const { uid: _u1, validateTransaction: _vt1, validateSaving: _vs1, validateBudget: _vb1, validateGoal: _vg1 } = window.SW.utils;
     // Ask for a custom name whenever the user chooses the Other category.
     const _askOtherName = (onSuccess) => {
@@ -1975,6 +2512,8 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
         };
         const clearAll = () => {
             setState({ transactions: [], dailySavings: [], budgets: [], goals: [], settings: state.settings });
+            if (window.SW.assistant && window.SW.assistant.clearChat)
+                window.SW.assistant.clearChat();
             ctx.pushToast('All data cleared');
             setConfirm(null);
         };
@@ -2013,6 +2552,7 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
                             React.createElement("option", { value: "INR" }, "\u20B9 INR \u2014 Indian Rupee"),
                             React.createElement("option", { value: "USD" }, "$ USD \u2014 US Dollar"),
                             React.createElement("option", { value: "EUR" }, "\u20AC EUR \u2014 Euro"))))),
+            React.createElement(_AiC1, null),
             React.createElement(_C1, { className: "p-5" },
                 React.createElement("h3", { className: "font-display text-lg font-bold mb-4" }, "Data"),
                 React.createElement("div", { className: "grid grid-cols-1 sm:grid-cols-2 gap-3" },
@@ -2441,6 +2981,7 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
     const { safeSum: _ssx, startOfMonth: _somx, endOfMonth: _eomx, toISODate: _tix, daysBetween: _dbx, fmtCurrency: _fcx } = window.SW.utils;
     const { catById: _cbx } = window.SW.data;
     const { Dashboard: _D2, TransactionsPage: _Tx2, BudgetsPage: _B2, GoalsPage: _G2, SettingsPage: _St2, DailySavingsPage: _DS2, ReportsPage: _R2, AddTransactionModal: _ATM2, } = window.SW.pages;
+    const { AssistantDock: _ADock } = window.SW.assistant;
     const NAV = [
         { path: '/dashboard', label: 'Dashboard', short: 'Home', icon: _I2.Dashboard },
         { path: '/transactions', label: 'Transactions', short: 'Transactions', icon: _I2.Transactions },
@@ -2619,7 +3160,8 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
                     open: addOpen === true,
                     onClose: () => setAddOpen(false),
                     currency: currency
-                }))));
+                }),
+                React.createElement(_ADock, { key: "assistant-dock" }))));
     }
     function Root() {
         const [state, setState] = _s2(null);
