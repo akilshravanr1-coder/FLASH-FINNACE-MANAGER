@@ -17,6 +17,14 @@ A fast, privacy-first personal finance manager that runs entirely in your browse
   - **No-Spend Days** — current/best/this-month streaks computed from your real transactions.
 - **Smarter money math** — month-end spend forecast (linear regression on your monthly pace, checked against budgets) and z-score anomaly detection that flags expenses far outside each category's trailing baseline — surfaced as a dashboard insight and a ⚠️ badge on the transaction.
 - **Loans & EMIs** — amortization-aware debt tracker (home, car, personal, credit): summary cards for total outstanding, monthly EMIs and a **debt-free ETA** (months + interest still to pay), per-loan payoff stats, and one-tap **Pay EMI** that logs the expense, reduces principal and rolls the due date forward. A dashboard **Money Calendar** lines up the next 30 days of bills, EMIs and expected salary (auto-detected from your recurring income), EMIs due within 3 days raise a header alert, and the add-transaction form warns when the amount looks like a duplicate.
+- **Built from real-world money research** (what people actually struggle with):
+  - **Net Worth** card — cash balance less outstanding debt, with a cash/debt breakdown (Mint/Monarch style).
+  - **Safe to Spend** — remaining budget ÷ days left in the month, the number Rocket Money and YNAB users check daily.
+  - **Spending vs last month** — calendar-month delta with the top 3 category movers and ▲/▼ trend arrows (Mint-style).
+  - **Budget rollover** — last month's unused limit carries forward with a "+X carried over" chip (Goodbudget/YNAB envelopes).
+  - **Payoff Planner** — simulations of the **avalanche** (highest rate first) vs **snowball** (smallest balance first) debt strategies with an extra-payment dial; only ~13% of people know these methods.
+  - **Emergency Fund gauge** — months of expenses your savings cushion covers, with a 3-month target (half of adults have no emergency fund).
+  - **50/30/20 Rule analyzer** — needs/wants/savings split of this month's income against the 50/30/20 targets, with a verdict badge (only ~12% of people know the rule).
 - **Settings** — light/dark/system theme, currency (INR / USD / EUR), JSON backup & restore, CSV export **and CSV import** (header-mapped, validated, duplicate-safe), demo-data reset, plus a **Server Backup** card for the FastAPI backend.
 - **Alerts** — the header bell shows real notifications: budgets nearing or exceeding their limit, goals approaching or missing their deadline, subscriptions coming due, and loan EMIs approaching.
 - **Keyboard shortcuts** — press `n` anywhere (outside of form fields) to open the Add Transaction modal; `Ctrl/Cmd+K` opens the **command palette** (navigate, quick actions, transaction search with jump-to-results); `Esc` closes either.

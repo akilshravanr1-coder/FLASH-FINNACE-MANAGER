@@ -711,12 +711,103 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
         });
         return found;
     };
+    // Debt payoff strategies: avalanche (highest rate first) vs snowball (smallest
+    // balance first), stacking an extra monthly payment onto one loan at a time.
+    const comparePayoffStrategies = (debts, extraPerMonth = 0) => {
+        const loans = (Array.isArray(debts) ? debts : [])
+            .filter(d => d && Number(d.outstanding) > 0 && Number(d.emi) > 0)
+            .map(d => ({ name: d.name, balance: Number(d.outstanding), emi: Number(d.emi), rate: Number(d.rate) || 0 }));
+        if (!loans.length)
+            return null;
+        const run = (orderFn) => {
+            const ls = loans.map(l => ({ ...l }));
+            const extra = Math.max(0, Number(extraPerMonth) || 0);
+            let months = 0, totalInterest = 0;
+            while (ls.some(l => l.balance > 0.005) && months < 600) {
+                months++;
+                ls.forEach(l => {
+                    if (l.balance <= 0)
+                        return;
+                    const int = l.balance * (l.rate / 100 / 12);
+                    totalInterest += int;
+                    l.balance += int;
+                });
+                ls.forEach(l => {
+                    if (l.balance <= 0)
+                        return;
+                    l.balance -= Math.min(l.emi, l.balance);
+                });
+                const active = ls.filter(l => l.balance > 0.005).sort(orderFn);
+                if (active.length && extra > 0)
+                    active[0].balance -= Math.min(extra, active[0].balance);
+            }
+            return {
+                months,
+                totalInterest: Math.round(totalInterest * 100) / 100,
+                closed: ls.every(l => l.balance <= 0.005),
+            };
+        };
+        const avalanche = run((a, b) => b.rate - a.rate || a.balance - b.balance);
+        const snowball = run((a, b) => a.balance - b.balance || b.rate - a.rate);
+        const interestSaved = Math.max(0, Math.round((snowball.totalInterest - avalanche.totalInterest) * 100) / 100);
+        return {
+            avalanche, snowball, interestSaved,
+            monthsSaved: Math.max(0, snowball.months - avalanche.months),
+            better: interestSaved > 0.005 ? 'avalanche' : (snowball.months < avalanche.months ? 'snowball' : 'tie'),
+        };
+    };
+    // Emergency-fund coverage: months of expenses your saved cushion covers.
+    const emergencyCoverage = (state, now = new Date()) => {
+        const cutoff = addDays(startOfDay(now), -90);
+        const recent = safeSum((state?.transactions || []).filter(t => t && t.type === 'expense' && safeParseDate(t.date) && safeParseDate(t.date) >= cutoff));
+        const avgMonthly = Math.round((recent / 3) * 100) / 100;
+        const saved = Math.round(safeSum(state?.dailySavings || []) * 100) / 100;
+        const months = avgMonthly > 0 ? Math.round((saved / avgMonthly) * 10) / 10 : 0;
+        const targetAmount = Math.round(avgMonthly * 3 * 100) / 100;
+        return {
+            saved, avgMonthlyExpense: avgMonthly, months, targetMonths: 3, targetAmount,
+            pct: targetAmount > 0 ? Math.min(100, Math.round((saved / targetAmount) * 100)) : 0,
+            ready: months >= 3,
+        };
+    };
+    // The50/30/20 rule (only ~12% of people know it): needs ≤50%, wants ≤30%,
+    // savings ≥20% of this month's income.
+    const _NEED_CATS = new Set(['rent', 'food', 'transport', 'bills', 'health', 'education']);
+    const split5030 = (state, now = new Date()) => {
+        const s = startOfMonth(now), e = endOfMonth(now);
+        const inMonth = (d) => { const p = safeParseDate(d); return !!p && p >= s && p <= e; };
+        const income = safeSum((state?.transactions || []).filter(t => t && t.type === 'income' && inMonth(t.date)));
+        let needs = 0, wants = 0;
+        (state?.transactions || []).filter(t => t && t.type === 'expense' && inMonth(t.date)).forEach(t => {
+            const amt = Number(t.amount) || 0;
+            if (_NEED_CATS.has(t.category))
+                needs += amt;
+            else
+                wants += amt;
+        });
+        const savings = safeSum((state?.dailySavings || []).filter(x => x && inMonth(x.date)));
+        const r = (v) => income > 0 ? Math.round((v / income) * 1000) / 10 : 0;
+        const needsPct = r(needs), wantsPct = r(wants), savingsPct = r(savings);
+        let verdict;
+        if (income <= 0)
+            verdict = 'no-income';
+        else if (wantsPct <= 30 && savingsPct >= 20)
+            verdict = 'on-track';
+        else if (wantsPct > 30 && savingsPct < 20)
+            verdict = 'both';
+        else if (wantsPct > 30)
+            verdict = 'wants';
+        else
+            verdict = 'savings';
+        return { income, needs, wants, savings, needsPct, wantsPct, savingsPct, verdict };
+    };
     window.SW.utils = {
         CURRENCIES, fmtCurrency, fmtPct,
         uid, safeParseDate, startOfMonth, endOfMonth, startOfDay, addDays, sameDay, daysBetween, toISODate, monthLabel, monthYearLabel, formatDateShort, formatDateLong, formatDateFull,
         safeDiv, safePct, safeSum, parseCSV,
         roundUpDelta, monthRoundUps, noSpendStreak, projectMonthEnd, findExpenseAnomalies, daily1pctTarget, challengeStreak,
         loanPayoff, emiSplit, nextMonthlyDue, detectRecurringIncome, upcomingCashflow, findNearDuplicate,
+        comparePayoffStrategies, emergencyCoverage, split5030,
         validateTransaction, validateSaving, validateBudget, validateGoal,
     };
 })();
@@ -1831,7 +1922,7 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
 (function () {
     'use strict';
     const { useState: _s1, useEffect: _e1, useMemo: _m1, useContext: _uc1, useRef: _r1 } = React;
-    const { fmtCurrency: _f1, fmtPct: _p1, startOfMonth: _sm1, endOfMonth: _em1, addDays: _ad1, toISODate: _ti1, sameDay: _sd1, monthLabel: _ml1, monthYearLabel: _my1, formatDateShort: _fds1, formatDateLong: _fdl1, formatDateFull: _fdf1, safeDiv: _d1, safePct: _sp1, safeSum: _ss1, roundUpDelta: _ru1, monthRoundUps: _mr1, noSpendStreak: _ns1, projectMonthEnd: _pj1, findExpenseAnomalies: _an1, daily1pctTarget: _dp1, challengeStreak: _ck1, loanPayoff: _lp1, emiSplit: _split1, detectRecurringIncome: _rec1, upcomingCashflow: _up1, findNearDuplicate: _dup1, } = window.SW.utils;
+    const { fmtCurrency: _f1, fmtPct: _p1, startOfMonth: _sm1, endOfMonth: _em1, addDays: _ad1, toISODate: _ti1, sameDay: _sd1, monthLabel: _ml1, monthYearLabel: _my1, formatDateShort: _fds1, formatDateLong: _fdl1, formatDateFull: _fdf1, safeDiv: _d1, safePct: _sp1, safeSum: _ss1, roundUpDelta: _ru1, monthRoundUps: _mr1, noSpendStreak: _ns1, projectMonthEnd: _pj1, findExpenseAnomalies: _an1, daily1pctTarget: _dp1, challengeStreak: _ck1, loanPayoff: _lp1, emiSplit: _split1, detectRecurringIncome: _rec1, upcomingCashflow: _up1, findNearDuplicate: _dup1, comparePayoffStrategies: _cmp1, emergencyCoverage: _ecov1, split5030: _s501, } = window.SW.utils;
     const { EXPENSE_CATS: _EC1, INCOME_CATS: _IC1, PAYMENT_METHODS: _PM1, catById: _cb1, buildDemoData: _bd1 } = window.SW.data;
     const { useFinancials: _uf1 } = window.SW.hooks;
     const { Icon: _I1, AppCtx: _AC1, useApp: _ua1, Card: _C1, SummaryCard: _SC1, AnimNum: _AN1, EmptyState: _ES1, Modal: _M1, ConfirmDialog: _CD1, useChart: _uc2, } = window.SW.ui;
@@ -2897,6 +2988,7 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
         const [addAmount, setAddAmount] = _s1('');
         const [form, setForm] = _s1({ name: '', target: '', deadline: '', note: '' });
         const [errors, setErrors] = _s1({});
+        const cov = _ecov1(state, new Date());
         const openAdd = () => { setForm({ name: '', target: '', deadline: '', note: '' }); setEditing(null); setErrors({}); setShowAdd(true); };
         const openEdit = (g) => { setForm({ name: g.name, target: g.target.toString(), deadline: g.deadline || '', note: g.note || '' }); setEditing(g); setErrors({}); setShowAdd(true); };
         const save = () => {
@@ -2952,6 +3044,22 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
                 React.createElement("button", { onClick: openAdd, className: "inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-lg shadow-emerald-600/20" },
                     React.createElement(_I1.Plus, { className: "w-4 h-4" }),
                     " New Goal")),
+            React.createElement(_C1, { className: "p-5" },
+                React.createElement("div", { className: "flex flex-col sm:flex-row sm:items-center justify-between gap-4" },
+                    React.createElement("div", null,
+                        React.createElement("p", { className: "text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider" }, "Emergency Fund"),
+                        React.createElement("p", { className: `font-display text-3xl font-bold mt-1 ${cov.ready ? 'text-emerald-600 dark:text-emerald-400' : ''}` },
+                            `${cov.months} month${cov.months === 1 ? '' : 's'} covered`),
+                        React.createElement("p", { className: "text-xs text-slate-500 dark:text-slate-400 mt-1" },
+                            `${_f1(cov.saved, currency)} saved \u2022 avg spend ${_f1(cov.avgMonthlyExpense, currency)}/mo`)),
+                    React.createElement("div", { className: "sm:w-56 shrink-0" },
+                        React.createElement("div", { className: "flex justify-between text-xs font-semibold mb-1" },
+                            React.createElement("span", { className: "text-slate-500 dark:text-slate-400" }, "3-month target"),
+                            React.createElement("span", { className: cov.ready ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-600 dark:text-slate-300' }, cov.ready ? 'Reached \u2713' : _f1(cov.targetAmount, currency))),
+                        React.createElement("div", { className: "h-2.5 rounded-full bg-slate-100 dark:bg-white/5 overflow-hidden" },
+                            React.createElement("div", { className: `h-full rounded-full transition-all duration-700 ${cov.ready ? 'bg-emerald-500' : 'bg-gradient-to-r from-amber-500 to-emerald-500'}`, style: { width: cov.pct + '%' } })),
+                        React.createElement("p", { className: "text-[11px] text-slate-400 dark:text-slate-500 mt-1" },
+                            cov.ready ? 'You could cover 3 months of expenses \u{1F3E6}' : `${cov.pct}% of the way there \u2014 ${Math.max(0, Math.round((3 - cov.months) * 10) / 10)} months to go`)))),
             React.createElement(_C1, { className: "p-5" },
                 React.createElement("div", { className: "flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4" },
                     React.createElement("div", null,
@@ -3588,9 +3696,11 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
         const [confirm, setConfirm] = _s1(null);
         const [form, setForm] = _s1({ name: '', type: 'home', outstanding: '', emi: '', rate: '9', nextDue: _ti1(new Date()), note: '' });
         const [errors, setErrors] = _s1({});
+        const [extraPay, setExtraPay] = _s1('500');
         const now = new Date();
         const todayISO = _ti1(now);
         const active = loans.filter(l => Number(l.outstanding) > 0);
+        const strategy = _cmp1(loans, parseFloat(extraPay) || 0);
         const totalOutstanding = active.reduce((a, l) => a + (Number(l.outstanding) || 0), 0);
         const monthlyEmi = active.reduce((a, l) => a + (Number(l.emi) || 0), 0);
         const payoffs = active.map(l => ({ l, p: _lp1(l.outstanding, l.emi, l.rate) }));
@@ -3694,6 +3804,34 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
                         active.length
                             ? (isFinite(interestLeft) ? `${_f1(interestLeft, currency)} interest left to pay` : 'Increase EMIs to close')
                             : 'No active debt \u{1F389}'))),
+            React.createElement(_C1, { className: "p-5" },
+                React.createElement("div", { className: "flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4" },
+                    React.createElement("div", null,
+                        React.createElement("h3", { className: "font-display text-lg font-bold" }, "Payoff Planner"),
+                        React.createElement("p", { className: "text-xs text-slate-500 dark:text-slate-400" }, "Snowball vs avalanche \u2014 only 13% of people know these methods")),
+                    React.createElement("div", { className: "flex items-center gap-2" },
+                        React.createElement("label", { htmlFor: "extra-pay", className: "text-xs font-semibold text-slate-500 dark:text-slate-400" }, "Extra"),
+                        React.createElement("input", { id: "extra-pay", type: "number", min: "0", value: extraPay, onChange: e => setExtraPay(e.target.value), "aria-label": "Extra payment per month", className: "w-28 px-3 py-2 rounded-xl text-sm focus-ring border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5" }),
+                        React.createElement("span", { className: "text-xs text-slate-400" }, "/mo"))),
+                !strategy
+                    ? React.createElement("p", { className: "text-sm text-slate-500 dark:text-slate-400" }, "Add a loan to see payoff strategies.")
+                    : React.createElement("div", { className: "space-y-3" },
+                        [
+                            { key: 'avalanche', name: 'Avalanche', desc: 'Highest interest first \u2014 mathematically cheapest', r: strategy.avalanche },
+                            { key: 'snowball', name: 'Snowball', desc: 'Smallest balance first \u2014 quick wins for motivation', r: strategy.snowball },
+                        ].map(s => (React.createElement("div", { key: s.key, className: "flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 dark:bg-white/5" },
+                            React.createElement("div", null,
+                                React.createElement("p", { className: "text-sm font-bold" },
+                                    s.name,
+                                    strategy.better === s.key && React.createElement("span", { className: "ml-2 text-[11px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400" }, "cheaper")),
+                                React.createElement("p", { className: "text-[11px] text-slate-500 dark:text-slate-400" }, s.desc)),
+                            React.createElement("div", { className: "text-right shrink-0" },
+                                React.createElement("p", { className: "text-sm font-bold" }, _f1(s.r.totalInterest, currency), " interest"),
+                                React.createElement("p", { className: "text-[11px] text-slate-500 dark:text-slate-400" }, s.r.closed ? `${s.r.months} months` : 'EMI too low to close')))) ),
+                        React.createElement("p", { className: "text-xs font-semibold text-slate-600 dark:text-slate-300" },
+                            strategy.interestSaved > 0
+                                ? `Avalanche saves ${_f1(strategy.interestSaved, currency)}${strategy.monthsSaved > 0 ? ` and ${strategy.monthsSaved} month${strategy.monthsSaved === 1 ? '' : 's'}` : ''} vs snowball`
+                                : 'Both strategies cost the same with these EMIs'))),
             active.length === 0 && loans.length === 0
                 ? React.createElement(_C1, { className: "p-10" },
                     React.createElement(_ES1, { title: "No loans yet", subtitle: "Add a home loan, car loan or credit card to see your payoff plan.", action: React.createElement("button", { onClick: openAdd, className: "px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold" }, "Add Loan") }))
@@ -4035,6 +4173,7 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
                 .slice(0, 3);
             return { thisTotal, lastTotal, delta: thisTotal - lastTotal, movers };
         }, [state.transactions]);
+        const s50 = _s501(state, new Date());
         const monthlyData = _m1(() => {
             const now = new Date();
             const labels = [];
@@ -4159,6 +4298,26 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
                             React.createElement("span", { className: `font-bold ${m.diff > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}` },
                                 m.diff > 0 ? `\u25B2 ${_f1(Math.abs(m.diff), currency)}` : `\u25BC \u2212${_f1(Math.abs(m.diff), currency)}`)));
                     }))),
+            React.createElement(_C1, { className: "p-5" },
+                React.createElement("div", { className: "flex flex-col sm:flex-row sm:items-start justify-between gap-4" },
+                    React.createElement("div", null,
+                        React.createElement("h3", { className: "font-display text-lg font-bold" }, "50/30/20 Rule"),
+                        React.createElement("p", { className: "text-xs text-slate-500 dark:text-slate-400 mt-0.5" }, "Needs \u2264 50% \u2022 Wants \u2264 30% \u2022 Savings \u2265 20% of income")),
+                    React.createElement("span", { className: `text-xs font-bold px-2.5 py-1 rounded-lg whitespace-nowrap ${s50.verdict === 'on-track' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400' : s50.verdict === 'no-income' ? 'bg-slate-100 text-slate-500 dark:bg-white/5 dark:text-slate-400' : 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400'}` },
+                        s50.verdict === 'on-track' ? 'On track \u2713' : s50.verdict === 'no-income' ? 'No income this month' : s50.verdict === 'wants' ? 'Wants over 30%' : s50.verdict === 'savings' ? 'Savings under 20%' : 'Trim wants \u2026 raise savings')),
+                s50.income > 0
+                    ? React.createElement("div", { className: "mt-4 space-y-2.5" },
+                        [
+                            { k: 'Needs', v: s50.needsPct, target: 50, cls: 'bg-sky-500', txt: 'text-sky-600 dark:text-sky-400' },
+                            { k: 'Wants', v: s50.wantsPct, target: 30, cls: 'bg-rose-400', txt: 'text-rose-500 dark:text-rose-400' },
+                            { k: 'Savings', v: s50.savingsPct, target: 20, cls: 'bg-emerald-500', txt: 'text-emerald-600 dark:text-emerald-400' },
+                        ].map(row => (React.createElement("div", { key: row.k },
+                            React.createElement("div", { className: "flex justify-between text-xs font-semibold mb-1" },
+                                React.createElement("span", { className: "text-slate-600 dark:text-slate-300" }, `${row.k} \u00B7 target ${row.target}%`),
+                                React.createElement("span", { className: row.txt }, `${row.v}%`)),
+                            React.createElement("div", { className: "h-2 rounded-full bg-slate-100 dark:bg-white/5 overflow-hidden" },
+                                React.createElement("div", { className: `h-full rounded-full transition-all duration-700 ${row.cls}`, style: { width: Math.min(100, row.v) + '%' } }))))))
+                    : React.createElement("p", { className: "mt-4 text-sm text-slate-500 dark:text-slate-400" }, "Record income this month to see your split.")),
             React.createElement("div", { className: "grid grid-cols-1 xl:grid-cols-3 gap-4" },
                 React.createElement(_C1, { className: "p-5" },
                     React.createElement("h3", { className: "font-display text-lg font-bold mb-4" }, "Category Breakdown"),
