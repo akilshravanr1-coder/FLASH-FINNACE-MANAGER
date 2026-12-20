@@ -374,10 +374,208 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
         }
         return rows;
     };
+    // ---- 1% Club style micro-savings + stronger money algorithms ----
+    // Round an expense UP to the next multiple of `base`; returns the spare change.
+    const roundUpDelta = (amount, base) => {
+        const a = Number(amount);
+        const b = Number(base);
+        if (!isFinite(a) || a <= 0 || !isFinite(b) || b <= 0)
+            return 0;
+        const rem = a % b;
+        return rem === 0 ? 0 : Math.round((b - rem) * 100) / 100;
+    };
+    // Spare change accumulated this month (optionally excluding what was already collected).
+    const monthRoundUps = (transactions, base, now = new Date(), claimedOn = null) => {
+        const som = toISODate(startOfMonth(now));
+        const eom = toISODate(endOfMonth(now));
+        const todayISO = toISODate(startOfDay(now));
+        let total = 0;
+        (Array.isArray(transactions) ? transactions : []).forEach(t => {
+            if (!t || t.type !== 'expense' || !safeParseDate(t.date))
+                return;
+            if (t.date < som || t.date > eom)
+                return;
+            if (t.date > todayISO)
+                return; // future-dated (planned) expenses aren't real yet
+            if (claimedOn && t.date <= claimedOn)
+                return;
+            total += roundUpDelta(t.amount, base);
+        });
+        return Math.round(total * 100) / 100;
+    };
+    // Days without any expense: current streak (today counts while empty), best run, and this month's count.
+    const noSpendStreak = (transactions, now = new Date()) => {
+        const list = (Array.isArray(transactions) ? transactions : []).filter(t => t && safeParseDate(t.date));
+        if (!list.length)
+            return { current: 0, best: 0, month: 0 };
+        const spend = {};
+        let first = list[0].date;
+        list.forEach(t => {
+            if (t.date < first)
+                first = t.date;
+            if (t.type === 'expense' && Number(t.amount) > 0)
+                spend[t.date] = (spend[t.date] || 0) + Number(t.amount);
+        });
+        // current streak — never counts days before tracking started
+        let current = 0;
+        let cursor = startOfDay(now);
+        for (let i = 0; i < 800; i++) {
+            const iso = toISODate(cursor);
+            if (iso < first || spend[iso])
+                break;
+            current++;
+            cursor = addDays(cursor, -1);
+        }
+        // best streak + this month, scanning first activity → today
+        let best = 0, run = 0, month = 0;
+        const som = toISODate(startOfMonth(now));
+        const todayISO = toISODate(startOfDay(now));
+        let d = safeParseDate(first);
+        const end = startOfDay(now);
+        while (d && toISODate(d) <= todayISO) {
+            const iso = toISODate(d);
+            if (spend[iso])
+                run = 0;
+            else {
+                run++;
+                if (run > best)
+                    best = run;
+                if (iso >= som)
+                    month++;
+            }
+            d = addDays(d, 1);
+            if (d > end)
+                break;
+        }
+        return { current, best, month };
+    };
+    // Linear-regression projection of month-end spending from this month's cumulative pace.
+    const projectMonthEnd = (transactions, now = new Date()) => {
+        const som = startOfMonth(now);
+        if (!som)
+            return null;
+        const todayISO = toISODate(startOfDay(now));
+        const daysInMonth = endOfMonth(now).getDate();
+        const daily = {};
+        (Array.isArray(transactions) ? transactions : []).forEach(t => {
+            if (!t || t.type !== 'expense' || !safeParseDate(t.date))
+                return;
+            if (t.date < toISODate(som) || t.date > todayISO)
+                return;
+            daily[t.date] = (daily[t.date] || 0) + (Number(t.amount) || 0);
+        });
+        const todayDay = Number(todayISO.slice(8, 10));
+        const pts = [];
+        let cum = 0;
+        for (let d = 1; d <= todayDay; d++) {
+            const iso = todayISO.slice(0, 8) + String(d).padStart(2, '0');
+            cum += daily[iso] || 0;
+            pts.push([d, cum]);
+        }
+        if (pts.length < 3)
+            return null;
+        const n = pts.length;
+        let sx = 0, sy = 0, sxy = 0, sxx = 0;
+        pts.forEach(([x, y]) => { sx += x; sy += y; sxy += x * y; sxx += x * x; });
+        const denom = n * sxx - sx * sx;
+        if (!denom)
+            return null;
+        const slope = (n * sxy - sx * sy) / denom;
+        const intercept = (sy - slope * sx) / n;
+        const projected = Math.max(cum, Math.round((intercept + slope * daysInMonth) * 100) / 100);
+        return {
+            projected,
+            perDay: Math.round(slope * 100) / 100,
+            current: Math.round(cum * 100) / 100,
+            daysInMonth,
+            dayOfMonth: todayDay,
+        };
+    };
+    // Z-score anomaly detection: recent expenses vs the same category's trailing baseline.
+    const findExpenseAnomalies = (transactions, opts = {}) => {
+        const now = opts.now || new Date();
+        const zThreshold = Number(opts.z) || 2.5;
+        const recentDays = Number(opts.recentDays) || 7;
+        const baselineDays = Number(opts.baselineDays) || 60;
+        const minBaseline = Number(opts.minBaseline) || 5;
+        const todayISO = toISODate(startOfDay(now));
+        const recentStartISO = toISODate(addDays(startOfDay(now), -(recentDays - 1)));
+        const baseStartISO = toISODate(addDays(startOfDay(now), -(recentDays - 1 + baselineDays)));
+        const baseline = {};
+        const recent = [];
+        (Array.isArray(transactions) ? transactions : []).forEach(t => {
+            if (!t || t.type !== 'expense' || !safeParseDate(t.date))
+                return;
+            if (t.date >= baseStartISO && t.date < recentStartISO)
+                (baseline[t.category] = baseline[t.category] || []).push(Number(t.amount) || 0);
+            else if (t.date >= recentStartISO && t.date <= todayISO)
+                recent.push(t);
+        });
+        const flags = [];
+        recent.forEach(t => {
+            const arr = baseline[t.category];
+            if (!arr || arr.length < minBaseline)
+                return;
+            const mean = arr.reduce((a, b) => a + b, 0) / arr.length;
+            if (mean <= 0 || arr.length < 2)
+                return;
+            const variance = arr.reduce((a, b) => a + (b - mean) * (b - mean), 0) / (arr.length - 1);
+            const sd = Math.sqrt(variance);
+            if (sd <= 0)
+                return;
+            const z = (Number(t.amount) - mean) / sd;
+            if (z >= zThreshold)
+                flags.push({
+                    id: t.id, date: t.date, category: t.category, description: t.description,
+                    amount: Math.round(Number(t.amount) * 100) / 100,
+                    mean: Math.round(mean * 100) / 100,
+                    z: Math.round(z * 10) / 10,
+                });
+        });
+        flags.sort((a, b) => b.z - a.z);
+        return flags;
+    };
+    // Daily 1% target: 1% of what you earned over the trailing 30 days (floor ₹10).
+    const daily1pctTarget = (transactions, now = new Date()) => {
+        const fromISO = toISODate(addDays(startOfDay(now), -29));
+        const toISO = toISODate(startOfDay(now));
+        let income = 0;
+        (Array.isArray(transactions) ? transactions : []).forEach(t => {
+            if (t && t.type === 'income' && safeParseDate(t.date) && t.date >= fromISO && t.date <= toISO)
+                income += Number(t.amount) || 0;
+        });
+        return Math.max(10, Math.round(income * 0.01));
+    };
+    // Consecutive days (ending today, which may still be in progress) hitting the daily target.
+    const challengeStreak = (dailySavings, target, now = new Date()) => {
+        const byDay = {};
+        (Array.isArray(dailySavings) ? dailySavings : []).forEach(s => {
+            if (!s || s.kind === 'used' || !safeParseDate(s.date))
+                return;
+            const amt = Number(s.amount) || 0;
+            if (amt > 0)
+                byDay[s.date] = (byDay[s.date] || 0) + amt;
+        });
+        let cursor = startOfDay(now);
+        if ((byDay[toISODate(cursor)] || 0) < target)
+            cursor = addDays(cursor, -1); // today isn't over yet — don't break the chain
+        let streak = 0;
+        for (let i = 0; i < 800; i++) {
+            const iso = toISODate(cursor);
+            if ((byDay[iso] || 0) >= target) {
+                streak++;
+                cursor = addDays(cursor, -1);
+            }
+            else
+                break;
+        }
+        return streak;
+    };
     window.SW.utils = {
         CURRENCIES, fmtCurrency, fmtPct,
         uid, safeParseDate, startOfMonth, endOfMonth, startOfDay, addDays, sameDay, daysBetween, toISODate, monthLabel, monthYearLabel, formatDateShort, formatDateLong, formatDateFull,
         safeDiv, safePct, safeSum, parseCSV,
+        roundUpDelta, monthRoundUps, noSpendStreak, projectMonthEnd, findExpenseAnomalies, daily1pctTarget, challengeStreak,
         validateTransaction, validateSaving, validateBudget, validateGoal,
     };
 })();
@@ -1489,7 +1687,7 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
 (function () {
     'use strict';
     const { useState: _s1, useEffect: _e1, useMemo: _m1, useContext: _uc1, useRef: _r1 } = React;
-    const { fmtCurrency: _f1, fmtPct: _p1, startOfMonth: _sm1, endOfMonth: _em1, addDays: _ad1, toISODate: _ti1, sameDay: _sd1, monthLabel: _ml1, monthYearLabel: _my1, formatDateShort: _fds1, formatDateLong: _fdl1, formatDateFull: _fdf1, safeDiv: _d1, safePct: _sp1, safeSum: _ss1, } = window.SW.utils;
+    const { fmtCurrency: _f1, fmtPct: _p1, startOfMonth: _sm1, endOfMonth: _em1, addDays: _ad1, toISODate: _ti1, sameDay: _sd1, monthLabel: _ml1, monthYearLabel: _my1, formatDateShort: _fds1, formatDateLong: _fdl1, formatDateFull: _fdf1, safeDiv: _d1, safePct: _sp1, safeSum: _ss1, roundUpDelta: _ru1, monthRoundUps: _mr1, noSpendStreak: _ns1, projectMonthEnd: _pj1, findExpenseAnomalies: _an1, daily1pctTarget: _dp1, challengeStreak: _ck1, } = window.SW.utils;
     const { EXPENSE_CATS: _EC1, INCOME_CATS: _IC1, PAYMENT_METHODS: _PM1, catById: _cb1, buildDemoData: _bd1 } = window.SW.data;
     const { useFinancials: _uf1 } = window.SW.hooks;
     const { Icon: _I1, AppCtx: _AC1, useApp: _ua1, Card: _C1, SummaryCard: _SC1, AnimNum: _AN1, EmptyState: _ES1, Modal: _M1, ConfirmDialog: _CD1, useChart: _uc2, } = window.SW.ui;
@@ -1770,10 +1968,50 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
     }
     /* ---------- Dashboard ---------- */
     function Dashboard() {
-        const { state } = _ua1();
+        const { state, setState } = _ua1();
+        const ctx = _uc1(_AC1);
         const f = _uf1(state);
         const { transactions, dailySavings, goals, settings } = state;
         const currency = settings?.currency || 'INR';
+        // ---- 1% Club corner: challenge, spare change, no-spend days ----
+        const todayISO = _ti1(new Date());
+        const challengeTarget = _dp1(transactions, new Date());
+        const savedToday = _ss1((dailySavings || []).filter(s => s.date === todayISO && s.kind !== 'used'));
+        const challengePct = challengeTarget > 0 ? Math.min(100, Math.round(_sp1(savedToday, challengeTarget, 0))) : 0;
+        const challengeDays = _ck1(dailySavings, challengeTarget, new Date());
+        const roundUpCfg = settings?.roundUp || { enabled: false, base: 10, claimedOn: null };
+        const roundUpBase = Number(roundUpCfg.base) || 10;
+        const spareChange = _mr1(transactions, roundUpBase, new Date(), roundUpCfg.claimedOn || null);
+        const noSpend = _ns1(transactions, new Date());
+        const saveChallenge = () => {
+            const remaining = Math.round((challengeTarget - savedToday) * 100) / 100;
+            if (remaining <= 0)
+                return;
+            const entry = { id: _u1(), date: todayISO, amount: remaining, note: '1% Challenge', tag: 'challenge' };
+            const errs = _vs1(entry);
+            if (errs.length) {
+                ctx.pushToast('Invalid entry: ' + errs.join(', '), 'error');
+                return;
+            }
+            setState(s => ({ ...s, dailySavings: [entry, ...(s.dailySavings || [])] }));
+            ctx.pushToast(`1% Challenge: saved ${_f1(remaining, currency)} today`, 'success');
+        };
+        const collectSpare = () => {
+            if (spareChange <= 0)
+                return;
+            const entry = { id: _u1(), date: todayISO, amount: spareChange, note: 'Round-ups', tag: 'roundup' };
+            const errs = _vs1(entry);
+            if (errs.length) {
+                ctx.pushToast('Invalid entry: ' + errs.join(', '), 'error');
+                return;
+            }
+            setState(s => ({
+                ...s,
+                dailySavings: [entry, ...(s.dailySavings || [])],
+                settings: { ...(s.settings || {}), roundUp: { ...roundUpCfg, enabled: true, base: roundUpBase, claimedOn: todayISO } },
+            }));
+            ctx.pushToast(`Collected ${_f1(spareChange, currency)} spare change into savings`, 'success');
+        };
         const chartData = _m1(() => {
             const now = new Date();
             const labels = [];
@@ -1863,6 +2101,30 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
             const subsList = state.subscriptions || [];
             if (subsList.length)
                 out.push({ icon: '🧾', text: `Recurring bills: ${_f1(subsList.reduce((a, b) => a + (Number(b.amount) || 0), 0), currency)}/month across ${subsList.length} subscription${subsList.length === 1 ? '' : 's'}.`, tone: 'info' });
+            // Spending anomaly: recent expense vs the category's trailing baseline (z-score).
+            const flags = _an1(transactions, { now: new Date() });
+            if (flags.length) {
+                const fl = flags[0];
+                const fc = _cb1(fl.category, 'expense');
+                out.push({ icon: '🚨', text: `Unusual ${fc.name.toLowerCase()} spend: ${_f1(fl.amount, currency)} is ${fl.z}σ above your usual ${_f1(fl.mean, currency)}.`, tone: 'warn' });
+            }
+            // Month-end forecast from the month's spending pace (linear regression).
+            const proj = _pj1(transactions, new Date());
+            if (proj) {
+                const budgetsNow = (state.budgets || []).filter(b => !b.month || b.month === _ti1(new Date()));
+                const budgetTotal = budgetsNow.reduce((a, b) => a + (Number(b.amount) || 0), 0);
+                if (budgetTotal > 0) {
+                    if (proj.projected > budgetTotal)
+                        out.push({ icon: '📉', text: `At this pace you'll spend ${_f1(proj.projected, currency)} this month — over budgets by ${_f1(proj.projected - budgetTotal, currency)}.`, tone: 'warn' });
+                    else if (proj.projected > budgetTotal * 0.9)
+                        out.push({ icon: '⏳', text: `Month-end projection ${_f1(proj.projected, currency)} vs ${_f1(budgetTotal, currency)} budgeted — tight finish.`, tone: 'warn' });
+                    else
+                        out.push({ icon: '✅', text: `Pace looks safe: projected ${_f1(proj.projected, currency)} of ${_f1(budgetTotal, currency)} budgeted.`, tone: 'good' });
+                }
+                else {
+                    out.push({ icon: '📉', text: `Spending pace projects to ${_f1(proj.projected, currency)} by month-end (${_f1(proj.current, currency)} so far).`, tone: 'info' });
+                }
+            }
             const now = new Date();
             const thisM = _sm1(now), lastMStart = new Date(now.getFullYear(), now.getMonth() - 1, 1), lastMEnd = new Date(now.getFullYear(), now.getMonth(), 0);
             const sum = (arr, type, cat) => _ss1(arr.filter(t => t.type === type && (!cat || t.category === cat)));
@@ -1896,8 +2158,8 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
             }
             if (out.length === 0)
                 out.push({ icon: '✨', text: 'Everything looks on track. Keep up the good work!', tone: 'info' });
-            return out.slice(0, 4);
-        }, [transactions, goals, f.savingsThis, currency, state.subscriptions]);
+            return out.slice(0, 5);
+        }, [transactions, goals, f.savingsThis, currency, state.subscriptions, state.budgets]);
         const health = _m1(() => {
             let score = 50;
             if (f.savingsRate >= 30)
@@ -1951,6 +2213,61 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
                 React.createElement(_SC1, { label: "Total Income", value: f.incomeThis, change: f.incomeChange, currency: currency, icon: React.createElement(_I1.Income, { className: "w-5 h-5 text-white" }), accent: "bg-gradient-to-br from-emerald-500 to-emerald-600" }),
                 React.createElement(_SC1, { label: "Total Expenses", value: f.expenseThis, change: f.expenseChange, currency: currency, icon: React.createElement(_I1.Expense, { className: "w-5 h-5 text-white" }), accent: "bg-gradient-to-br from-rose-500 to-orange-500" }),
                 React.createElement(_SC1, { label: "Total Savings", value: f.savingsThis, change: f.savingsChange, currency: currency, icon: React.createElement(_I1.Savings, { className: "w-5 h-5 text-white" }), accent: "bg-gradient-to-br from-indigo-500 to-purple-600", sub: `${_sp1(f.savingsThis, f.incomeThis, 0).toFixed(1)}% of income` })),
+            React.createElement("div", { className: "grid grid-cols-1 md:grid-cols-3 gap-4" },
+                React.createElement(_C1, { className: "p-5" },
+                    React.createElement("div", { className: "flex items-center justify-between mb-3" },
+                        React.createElement("div", null,
+                            React.createElement("h3", { className: "font-display text-lg font-bold" }, "1% Challenge"),
+                            React.createElement("p", { className: "text-xs text-slate-500 dark:text-slate-400" }, "1% of income \u2014 saved daily")),
+                        React.createElement("span", { className: "text-xs font-semibold px-2.5 py-1 rounded-lg bg-orange-50 text-orange-600 dark:bg-orange-500/10 dark:text-orange-400" },
+                            `\u{1F525} ${challengeDays} day${challengeDays === 1 ? '' : 's'}`)),
+                    React.createElement("div", { className: "flex items-center gap-4" },
+                        React.createElement("div", { className: "relative w-20 h-20 shrink-0" },
+                            React.createElement("svg", { viewBox: "0 0 80 80", className: "w-full h-full -rotate-90" },
+                                React.createElement("circle", { cx: "40", cy: "40", r: "34", stroke: "currentColor", strokeWidth: "8", fill: "none", className: "text-slate-100 dark:text-white/5" }),
+                                React.createElement("circle", { cx: "40", cy: "40", r: "34", stroke: "#f59e0b", strokeWidth: "8", fill: "none", strokeDasharray: `${(challengePct / 100) * 213.6} 213.6`, strokeLinecap: "round", style: { transition: 'stroke-dasharray .8s ease' } })),
+                            React.createElement("div", { className: "absolute inset-0 flex items-center justify-center" },
+                                React.createElement("p", { className: "font-display text-lg font-extrabold" }, challengePct, "%"))),
+                        React.createElement("div", { className: "min-w-0" },
+                            React.createElement("p", { className: "text-xs text-slate-500 dark:text-slate-400" }, "Saved today"),
+                            React.createElement("p", { className: "font-display text-lg font-bold truncate" }, `${_f1(savedToday, currency)} / ${_f1(challengeTarget, currency)}`),
+                            React.createElement("p", { className: "text-[11px] text-slate-400 dark:text-slate-500 mt-0.5" }, "Target = 1% of last 30 days' income"))),
+                    React.createElement("button", { type: "button", onClick: saveChallenge, disabled: savedToday >= challengeTarget, className: `mt-3 w-full px-4 py-2.5 rounded-xl text-sm font-semibold transition ${savedToday >= challengeTarget ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 cursor-default' : 'bg-orange-500 hover:bg-orange-600 text-white shadow-lg shadow-orange-500/20'}` },
+                        savedToday >= challengeTarget ? 'Target hit \u2713' : `Save ${_f1(Math.max(0, challengeTarget - savedToday), currency)}`)),
+                React.createElement(_C1, { className: "p-5" },
+                    React.createElement("div", { className: "flex items-center justify-between mb-3" },
+                        React.createElement("div", null,
+                            React.createElement("h3", { className: "font-display text-lg font-bold" }, "Spare Change"),
+                            React.createElement("p", { className: "text-xs text-slate-500 dark:text-slate-400" }, "Round-ups from expenses")),
+                        React.createElement("span", { className: "text-xs font-semibold px-2.5 py-1 rounded-lg bg-sky-50 text-sky-600 dark:bg-sky-500/10 dark:text-sky-400" }, `to \u20B9${roundUpBase}`)),
+                    roundUpCfg.enabled
+                        ? React.createElement(React.Fragment, null,
+                            React.createElement("p", { className: "font-display text-3xl font-extrabold mt-1" }, _f1(spareChange, currency)),
+                            React.createElement("p", { className: "text-xs text-slate-500 dark:text-slate-400 mt-1" }, spareChange > 0 ? "Unclaimed this month — collect it into savings" : "All caught up for this month"),
+                            React.createElement("button", { type: "button", onClick: collectSpare, disabled: spareChange <= 0, className: `mt-4 w-full px-4 py-2.5 rounded-xl text-sm font-semibold transition ${spareChange <= 0 ? 'bg-slate-100 dark:bg-white/5 text-slate-400 cursor-default' : 'bg-sky-500 hover:bg-sky-600 text-white shadow-lg shadow-sky-500/20'}` },
+                                spareChange <= 0 ? 'Nothing to collect' : `Collect ${_f1(spareChange, currency)}`))
+                        : React.createElement("div", { className: "flex flex-col items-start gap-3 mt-1" },
+                            React.createElement("p", { className: "text-sm text-slate-500 dark:text-slate-400 leading-relaxed" }, "Round every expense up to the next \u20B9" + roundUpBase + " and keep the change as savings."),
+                            React.createElement("button", { type: "button", onClick: () => { window.location.hash = '#/settings'; }, className: "px-4 py-2.5 rounded-xl text-sm font-semibold bg-sky-50 dark:bg-sky-500/10 text-sky-600 dark:text-sky-400 hover:bg-sky-100 dark:hover:bg-sky-500/20" }, "Enable in Settings"))),
+                React.createElement(_C1, { className: "p-5" },
+                    React.createElement("div", { className: "flex items-center justify-between mb-3" },
+                        React.createElement("div", null,
+                            React.createElement("h3", { className: "font-display text-lg font-bold" }, "No-Spend Days"),
+                            React.createElement("p", { className: "text-xs text-slate-500 dark:text-slate-400" }, "Zero-expense days build wealth")),
+                        React.createElement("span", { className: "text-xs font-semibold px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400" }, "This month")),
+                    React.createElement("div", { className: "flex items-end gap-2" },
+                        React.createElement("p", { className: "font-display text-4xl font-extrabold" }, noSpend.current),
+                        React.createElement("p", { className: "text-sm font-semibold text-slate-500 dark:text-slate-400 mb-1" }, `day${noSpend.current === 1 ? '' : 's'} \u{1F525}`)),
+                    React.createElement("div", { className: "mt-3 space-y-1.5 text-sm" },
+                        React.createElement("div", { className: "flex justify-between" },
+                            React.createElement("span", { className: "text-slate-500 dark:text-slate-400" }, "Best streak"),
+                            React.createElement("span", { className: "font-semibold" }, `${noSpend.best} day${noSpend.best === 1 ? '' : 's'}`)),
+                        React.createElement("div", { className: "flex justify-between" },
+                            React.createElement("span", { className: "text-slate-500 dark:text-slate-400" }, "This month"),
+                            React.createElement("span", { className: "font-semibold" }, `${noSpend.month} day${noSpend.month === 1 ? '' : 's'}`)),
+                        React.createElement("div", { className: "flex justify-between" },
+                            React.createElement("span", { className: "text-slate-500 dark:text-slate-400" }, "Today"),
+                            React.createElement("span", { className: `font-semibold ${noSpend.current === 0 ? 'text-rose-500' : 'text-emerald-600 dark:text-emerald-400'}` }, noSpend.current === 0 ? 'Spent \u2014 streak resets' : 'No spend yet \u2713'))))),
             React.createElement("div", { className: "grid grid-cols-1 xl:grid-cols-3 gap-4" },
                 React.createElement(_C1, { className: "xl:col-span-2 p-5" },
                     React.createElement("div", { className: "flex items-center justify-between mb-4" },
@@ -2098,6 +2415,7 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
             });
             return list;
         }, [state.transactions, tab, search, catFilter, sortKey, sortDir]);
+        const anomalous = _m1(() => new Set(_an1(state.transactions).map(x => x.id)), [state.transactions]);
         const pages = Math.max(1, Math.ceil(filtered.length / perPage));
         const pageItems = filtered.slice((page - 1) * perPage, page * perPage);
         const cats = _m1(() => {
@@ -2171,6 +2489,7 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
                                         React.createElement("span", { className: `text-xs font-semibold capitalize px-2 py-1 rounded-md ${t.type === 'income' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400' : 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-400'}` }, t.type)),
                                     React.createElement("td", { className: "py-3 pr-4 hidden lg:table-cell text-slate-500 dark:text-slate-400" }, t.paymentMethod),
                                     React.createElement("td", { className: `py-3 pr-4 text-right font-bold whitespace-nowrap ${t.type === 'income' ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white'}` },
+                                        anomalous.has(t.id) && React.createElement("span", { title: "Unusual for this category (z-score flag)", "aria-label": "Unusual amount", className: "mr-1 text-sm align-middle" }, "\u26A0\uFE0F"),
                                         t.type === 'income' ? '+' : '-',
                                         _f1(t.amount, currency)),
                                     React.createElement("td", { className: "py-3 text-right" },
@@ -2510,6 +2829,10 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
         const updateSettings = (patch) => {
             setState({ ...state, settings: { ...state.settings, ...patch } });
         };
+        const ruCfg = state.settings?.roundUp || { enabled: false, base: 10, claimedOn: null };
+        const setRoundUp = (patch) => setState({ ...state, settings: { ...(state.settings || {}), roundUp: { ...ruCfg, ...patch } } });
+        const sparePreview = _mr1(state.transactions, Number(ruCfg.base) || 10, new Date(), ruCfg.claimedOn || null);
+        const pctTargetToday = _dp1(state.transactions, new Date());
         const exportJSON = () => {
             const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
             const url = URL.createObjectURL(blob);
@@ -2662,6 +2985,27 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
                             React.createElement("option", { value: "INR" }, "\u20B9 INR \u2014 Indian Rupee"),
                             React.createElement("option", { value: "USD" }, "$ USD \u2014 US Dollar"),
                             React.createElement("option", { value: "EUR" }, "\u20AC EUR \u2014 Euro"))))),
+            React.createElement(_C1, { className: "p-5" },
+                React.createElement("h3", { className: "font-display text-lg font-bold mb-1" }, "Savings Rules"),
+                React.createElement("p", { className: "text-xs text-slate-500 dark:text-slate-400 mb-4" }, "Micro-habits that quietly grow your savings."),
+                React.createElement("div", { className: "flex items-center justify-between gap-4 p-4 rounded-xl border border-slate-200 dark:border-white/10" },
+                    React.createElement("div", { className: "min-w-0" },
+                        React.createElement("p", { className: "font-semibold text-sm" }, "Round-up savings"),
+                        React.createElement("p", { className: "text-xs text-slate-500 dark:text-slate-400 mt-0.5" },
+                            ruCfg.enabled
+                                ? `Nearest \u20B9${Number(ruCfg.base) || 10} \u2014 unclaimed this month: ${_f1(sparePreview, (state.settings?.currency || 'INR'))}`
+                                : "Round every expense up and bank the difference")),
+                    React.createElement("button", { type: "button", role: "switch", "aria-checked": !!ruCfg.enabled, "aria-label": "Round-up savings", onClick: () => setRoundUp({ enabled: !ruCfg.enabled }), className: `relative w-12 h-7 rounded-full transition shrink-0 ${ruCfg.enabled ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-white/10'}` },
+                        React.createElement("span", { className: `absolute top-1 w-5 h-5 rounded-full bg-white shadow transition-all ${ruCfg.enabled ? 'left-6' : 'left-1'}` }))),
+                React.createElement("div", { className: "flex items-center justify-between gap-4 mt-3 p-4 rounded-xl border border-slate-200 dark:border-white/10" },
+                    React.createElement("div", null,
+                        React.createElement("p", { className: "font-semibold text-sm" }, "Round-up step"),
+                        React.createElement("p", { className: "text-xs text-slate-500 dark:text-slate-400 mt-0.5" }, "Expenses are rounded up to this multiple")),
+                    React.createElement("select", { value: String(Number(ruCfg.base) || 10), onChange: e => setRoundUp({ base: Number(e.target.value) }), "aria-label": "Round-up step", className: "px-3 py-2 rounded-xl text-sm font-medium bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 focus-ring" },
+                        [10, 50, 100].map(b => React.createElement("option", { key: b, value: String(b) }, `\u20B9${b}`)))),
+                React.createElement("div", { className: "mt-3 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400" },
+                    React.createElement("span", null, "Daily 1% Challenge target (1% of last 30 days' income)"),
+                    React.createElement("span", { className: "font-semibold text-slate-700 dark:text-slate-300" }, _f1(pctTargetToday, state.settings?.currency || 'INR')))),
             React.createElement(_AiC1, null),
             React.createElement(ServerBackupCard, null),
             React.createElement(_C1, { className: "p-5" },
@@ -2987,10 +3331,26 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
     /* ---------- Subscriptions Page ---------- */
     const _subNextDue = (sub, from) => {
         const day = Math.min(28, Math.max(1, Number(sub.day) || 1));
+        const ym = from.getFullYear() + '-' + String(from.getMonth() + 1).padStart(2, '0');
+        let baseY = from.getFullYear(), baseM = from.getMonth();
+        if (sub.paidMonth === ym) {
+            // This month's bill is settled — roll the due date to next month.
+            baseM += 1;
+            if (baseM > 11) {
+                baseM = 0;
+                baseY += 1;
+            }
+        }
         const start = new Date(from.getFullYear(), from.getMonth(), from.getDate());
-        let d = new Date(from.getFullYear(), from.getMonth(), day);
-        if (d < start)
-            d = new Date(from.getFullYear(), from.getMonth() + 1, day);
+        let d = new Date(baseY, baseM, day);
+        if (d < start) {
+            let y = baseY, m = baseM + 1;
+            if (m > 11) {
+                m = 0;
+                y += 1;
+            }
+            d = new Date(y, m, day);
+        }
         return d;
     };
     const _validateSub = (s) => {
@@ -3017,6 +3377,7 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
         const [form, setForm] = _s1({ name: '', amount: '', category: 'bills', day: '1', paymentMethod: 'UPI', note: '' });
         const [errors, setErrors] = _s1({});
         const now = new Date();
+        const ymNow = _ti1(now).slice(0, 7);
         const monthly = subs.reduce((a, b) => a + (Number(b.amount) || 0), 0);
         const dueList = subs.map(s => {
             const due = _subNextDue(s, now);
@@ -3062,6 +3423,29 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
             });
             setConfirm(null);
         };
+        const markPaid = (sub) => {
+            const today = _ti1(new Date());
+            const ym = today.slice(0, 7);
+            if (sub.paidMonth === ym)
+                return;
+            const tx = {
+                id: _u1(), type: 'expense', amount: Number(sub.amount),
+                category: sub.category || 'bills', date: today,
+                description: sub.name, paymentMethod: sub.paymentMethod || 'UPI',
+                note: 'Subscription',
+            };
+            const errs = _vt1(tx);
+            if (errs.length) {
+                ctx.pushToast('Invalid: ' + errs.join(', '), 'error');
+                return;
+            }
+            setState(s => ({
+                ...s,
+                transactions: [tx, ...(s.transactions || [])],
+                subscriptions: (s.subscriptions || []).map(x => x.id === sub.id ? { ...x, paidMonth: ym } : x),
+            }));
+            ctx.pushToast(`${sub.name} marked paid \u2014 ${_f1(Number(sub.amount), currency)} logged`, 'success');
+        };
         return (React.createElement("div", { className: "space-y-5 animate-fade-in" },
             React.createElement("div", { className: "flex items-center justify-between" },
                 React.createElement("div", null,
@@ -3101,7 +3485,11 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
                                 days === 0 ? 'Due today' : days <= 3 ? `Due in ${days}d` : _fdl1(due))),
                         React.createElement("div", { className: "mt-3 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400" },
                             React.createElement("span", null, `Day ${Math.min(28, Math.max(1, Number(s.day) || 1))} of every month`),
-                            React.createElement("span", null, s.paymentMethod || ''))));
+                            React.createElement("div", { className: "flex items-center gap-2" },
+                                s.paidMonth === ymNow
+                                    ? React.createElement("span", { className: "font-semibold text-emerald-600 dark:text-emerald-400", "aria-label": "Paid this month" }, "Paid \u2713")
+                                    : React.createElement("button", { type: "button", onClick: () => markPaid(s), className: "px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold" }, "Mark paid"),
+                                React.createElement("span", null, s.paymentMethod || '')))));
                 })),
             React.createElement(_M1, { open: showAdd, onClose: () => setShowAdd(false), title: editing ? 'Edit Subscription' : 'New Subscription', size: "sm" },
                 React.createElement("div", { className: "space-y-4" },
@@ -3380,10 +3768,25 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
     // Next due date for a monthly subscription (day 1-28 of the current/next month).
     const _subDue = (sub, from) => {
         const day = Math.min(28, Math.max(1, Number(sub.day) || 1));
+        const ym = from.getFullYear() + '-' + String(from.getMonth() + 1).padStart(2, '0');
+        let baseY = from.getFullYear(), baseM = from.getMonth();
+        if (sub.paidMonth === ym) {
+            baseM += 1;
+            if (baseM > 11) {
+                baseM = 0;
+                baseY += 1;
+            }
+        }
         const start = new Date(from.getFullYear(), from.getMonth(), from.getDate());
-        let d = new Date(from.getFullYear(), from.getMonth(), day);
-        if (d < start)
-            d = new Date(from.getFullYear(), from.getMonth() + 1, day);
+        let d = new Date(baseY, baseM, day);
+        if (d < start) {
+            let y = baseY, m = baseM + 1;
+            if (m > 11) {
+                m = 0;
+                y += 1;
+            }
+            d = new Date(y, m, day);
+        }
         return d;
     };
     // Real notifications: budget limits, savings-goal deadlines, upcoming bills.

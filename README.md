@@ -10,7 +10,12 @@ A fast, privacy-first personal finance manager that runs entirely in your browse
 - **Budgets** — monthly per-category limits with live progress bars and over-budget warnings.
 - **Savings Goals** — targets with deadlines, progress visualization and one-click "add money".
 - **Reports** — expense breakdown by category (donut), monthly and daily spending charts, per-category statistics, period selector (week → year) with previous-period comparison.
-- **Subscriptions** — recurring-bills tracker with monthly/per-year committed totals, per-bill due dates and "due soon" badges; bills due within 3 days also surface in the header alerts.
+- **Subscriptions** — recurring-bills tracker with monthly/per-year committed totals, per-bill due dates and "due soon" badges; **Mark paid** logs the expense and rolls the next due date forward; bills due within 3 days also surface in the header alerts.
+- **1% Club corner (dashboard)** — the savings-habit trio:
+  - **1% Challenge** — daily target of 1% of your trailing-30-day income, one-tap quick-save, progress ring and a target streak that won't break while today is still in progress.
+  - **Spare Change** — round every expense up to the next ₹10/₹50/₹100 (Settings → Savings Rules), watch the monthly pot grow, and collect it into savings in one tap.
+  - **No-Spend Days** — current/best/this-month streaks computed from your real transactions.
+- **Smarter money math** — month-end spend forecast (linear regression on your monthly pace, checked against budgets) and z-score anomaly detection that flags expenses far outside each category's trailing baseline — surfaced as a dashboard insight and a ⚠️ badge on the transaction.
 - **Settings** — light/dark/system theme, currency (INR / USD / EUR), JSON backup & restore, CSV export **and CSV import** (header-mapped, validated, duplicate-safe), demo-data reset, plus a **Server Backup** card for the FastAPI backend.
 - **Alerts** — the header bell shows real notifications: budgets nearing or exceeding their limit, goals approaching or missing their deadline, and subscriptions coming due.
 - **Keyboard shortcuts** — press `n` anywhere (outside of form fields) to open the Add Transaction modal; `Ctrl/Cmd+K` opens the **command palette** (navigate, quick actions, transaction search with jump-to-results); `Esc` closes either.
@@ -77,7 +82,7 @@ The single HTML file is organized into isolated IIFE modules exposed on `window.
 
 | Module | Responsibility |
 | --- | --- |
-| `utils` | currency/date formatting, safe math, validation |
+| `utils` | currency/date formatting, safe math, validation, round-ups, streaks, forecast, anomaly detection |
 | `data` | category definitions, demo-data generator |
 | `storage` | async storage abstraction (`localStorage` ↔ `window.storage`) |
 | `hooks` | `useFinancials`, `useThemeControl`, `useHashRoute` |
