@@ -1,6 +1,6 @@
 # FLASH FINANCE MANAGER
 
-A fast, privacy-first personal finance manager that runs entirely in your browser — no server, no account, no build step. Open one HTML file and start tracking your money.
+A fast, privacy-first personal finance manager that runs entirely in your browser — no account, no build step. Open one HTML file and start tracking your money, optionally backed by a bundled FastAPI server for REST access and server-side saves.
 
 ## Features
 
@@ -10,9 +10,11 @@ A fast, privacy-first personal finance manager that runs entirely in your browse
 - **Budgets** — monthly per-category limits with live progress bars and over-budget warnings.
 - **Savings Goals** — targets with deadlines, progress visualization and one-click "add money".
 - **Reports** — expense breakdown by category (donut), monthly and daily spending charts, per-category statistics, period selector (week → year) with previous-period comparison.
-- **Settings** — light/dark/system theme, currency (INR / USD / EUR), JSON backup & restore, CSV export, demo-data reset.
-- **Alerts** — the header bell shows real notifications: budgets nearing or exceeding their limit, and goals approaching or missing their deadline.
-- **Keyboard shortcut** — press `n` anywhere (outside of form fields) to open the Add Transaction modal; `Esc` closes it.
+- **Subscriptions** — recurring-bills tracker with monthly/per-year committed totals, per-bill due dates and "due soon" badges; bills due within 3 days also surface in the header alerts.
+- **Settings** — light/dark/system theme, currency (INR / USD / EUR), JSON backup & restore, CSV export **and CSV import** (header-mapped, validated, duplicate-safe), demo-data reset, plus a **Server Backup** card for the FastAPI backend.
+- **Alerts** — the header bell shows real notifications: budgets nearing or exceeding their limit, goals approaching or missing their deadline, and subscriptions coming due.
+- **Keyboard shortcuts** — press `n` anywhere (outside of form fields) to open the Add Transaction modal; `Ctrl/Cmd+K` opens the **command palette** (navigate, quick actions, transaction search with jump-to-results); `Esc` closes either.
+- **Undo** — deleting a transaction, budget, goal, saving or subscription shows an undo toast; one click brings it back.
 - **AI Assistant (Ask AI)** — a floating chat drawer that analyzes your spending and answers money questions:
   - **Offline quick-stats mode** (no key needed): spending/income/balance/savings answers, budget status, goal progress, top categories.
   - **AI mode**: bring your own API key (OpenAI-compatible or Google Gemini) in **Settings → AI Assistant** and the assistant gains full conversation — including **tool calling to record transactions, daily savings, and budgets** from chat, with every action validated and confirmed.
@@ -30,21 +32,43 @@ xdg-open FLASH_FINNACE_MANAGER_TEXT_THEME_FIXED.html  # Linux
 # Option 2 — serve it (recommended, works with any static host)
 python3 -m http.server 8080
 # then visit http://localhost:8080
+
+# Option 3 — run the bundled FastAPI server (app + REST API + server backup)
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/uvicorn server:app --host 0.0.0.0 --port 8080
+# then visit http://localhost:8080
 ```
 
 An internet connection is needed on first load for the CDN assets (React, Tailwind, Chart.js, fonts).
 
+### FastAPI backend
+
+`server.py` serves the app and exposes a small REST API (interactive docs at `/docs`):
+
+| Endpoint | Description |
+| --- | --- |
+| `GET /api/health` | liveness, version, whether a backup exists |
+| `GET /api/state` | fetch the saved state backup (404 if none) |
+| `PUT /api/state` | save/replace the state backup (validated JSON) |
+| `DELETE /api/state` | delete the state backup |
+| `GET /api/stats` | income/expense/balance totals computed from the backup |
+| `GET /api/transactions` | transactions from the backup |
+
+The backup lives in a local SQLite file (`flashfm_state.db`, git-ignored) and is surfaced in **Settings → Server Backup**, which detects the server automatically and offers save / load-with-confirmation / delete.
+
 ## Data & privacy
 
-- All data lives in your browser's `localStorage` (key `savewise.v2`) — nothing is ever sent anywhere.
+- All data lives in your browser's `localStorage` (key `savewise.v2`) — nothing leaves your machine unless you enable the optional local FastAPI backup.
 - First run seeds ~6 months of demo data so every chart is populated immediately; clear it any time from **Settings → Clear all data**.
-- Use **Export JSON** for a full backup and **Import JSON** to restore it on another device.
+- Use **Export JSON** for a full backup, **Import JSON** to restore it on another device, or **Import CSV** (Date/Type/Category/Description/Amount columns) to append transactions from a spreadsheet.
 
 ## Tech stack
 
 - [React 18](https://reactjs.org) (UMD, `React.createElement` — no JSX compiler or bundler required)
 - [Tailwind CSS](https://tailwindcss.com) (Play CDN, class-based dark mode)
 - [Chart.js 4](https://www.chartjs.org)
+- [FastAPI](https://fastapi.tiangolo.com) + SQLite (`server.py`, optional backend)
 - Vanilla hash-based routing (`#/dashboard`, `#/transactions`, …)
 
 ## Project structure
@@ -59,7 +83,8 @@ The single HTML file is organized into isolated IIFE modules exposed on `window.
 | `hooks` | `useFinancials`, `useThemeControl`, `useHashRoute` |
 | `ui` | icons, cards, modals, toasts, error boundary, chart hook |
 | `assistant` | AI chat dock, OpenAI/Gemini adapters, tool calling, offline quick-stats |
-| `pages` | dashboard, transactions, budgets, goals, savings, reports, settings |
-| `app` | sidebar, header (alerts), app shell, root |
+| `pages` | dashboard, transactions, budgets, goals, savings, reports, subscriptions, settings |
+| `app` | sidebar, header (alerts), command palette, app shell, root |
+| `server.py` | FastAPI: serves the app, REST API, SQLite state backup |
 
 Theming is handled by a single theme-aware stylesheet: Tailwind `text-*` / `dark:text-*` utilities color ordinary text, while CSS custom properties (`--ff-field-*`) keep native form controls readable in both light and dark modes.
