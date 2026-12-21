@@ -4,7 +4,7 @@
 
 A fast, privacy-first personal finance manager that runs entirely in your browser — no build step. Open one HTML file, create your local account and start tracking your money, optionally backed by a bundled FastAPI server for REST access and server-side saves.
 
-> **Deployment**: the Vercel project `nova-finance` serves `deploy/vercel-launcher.html` (a ~3 KB launcher, see below), which streams the real `index.html` from this repository's branch — so **every push to this branch updates the live site automatically**. The launcher falls back to jsDelivr (pinned to a commit) if raw.githubusercontent.com is unreachable.
+> **Deployment**: Vercel runs [`build.mjs`](build.mjs) on every deploy — it pulls the latest `index.html` from this repository's branch (raw.githubusercontent → jsDelivr fallback, payload-guarded) and **vendors React, Tailwind, Chart.js and the Google fonts into the build output**. The live site therefore loads entirely from Vercel's CDN: no GitHub, unpkg or Google reachability is needed in a visitor's browser, and there is no client-side `document.write` launcher layer. If the build cannot fetch the app, the build fails and Vercel keeps the previous deployment serving. Push to this branch, then trigger a Vercel redeploy to go live.
 
 ## Features
 
