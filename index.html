@@ -321,6 +321,16 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
 .nova-submit:hover::after { left: 130%; }
 .nova-submit.ok { background: linear-gradient(135deg, #34d399, #059669); color: #ecfdf5; }
 .nova-submit:focus-visible { outline: 3px solid #a7f3d0; outline-offset: 2px; }
+.nova-demo {
+  margin-top: 14px; width: 100%; padding: 12px 16px; border-radius: 13px; cursor: pointer;
+  font-family: inherit; font-size: 14px; font-weight: 700; color: #a7f3d0;
+  background: rgba(16, 185, 129, .07); border: 1.5px dashed rgba(110, 231, 183, .45);
+  transition: transform .2s ease, background .2s ease, border-color .2s ease;
+}
+.nova-demo:hover:not(:disabled) { transform: translateY(-2px); background: rgba(16, 185, 129, .14); border-color: #6ee7b7; }
+.nova-demo:active:not(:disabled) { transform: translateY(0) scale(.99); }
+.nova-demo:disabled { opacity: .6; cursor: default; }
+.nova-demo:focus-visible { outline: 2px solid #34d399; outline-offset: 2px; }
 .nova-spin {
   display: inline-block; width: 16px; height: 16px; margin-right: 8px; vertical-align: -3px;
   border: 2.5px solid rgba(4, 18, 12, .3); border-top-color: #04120c; border-radius: 50%;
@@ -1624,6 +1634,22 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
             setBusy(false);
             setDone('');
         };
+        // One-tap demo account: created locally on first use, instant access.
+        const enterDemo = async () => {
+            if (busy || done) return;
+            setError('');
+            setBusy(true);
+            try {
+                let res = await login('demo', 'nova-demo-2026');
+                if (!res.ok) res = await signup('demo', 'nova-demo-2026');
+                if (!res.ok) { fail(res.error); return; }
+                setDone('Welcome to Nova, demo 👋');
+                window.setTimeout(onSuccess, 700);
+            }
+            catch (_) {
+                fail('Could not start the demo — try once more');
+            }
+        };
 
         return h('div', { className: 'nova-auth' },
             h('canvas', { ref: canvasRef, className: 'nova-stars', 'aria-hidden': 'true' }),
@@ -1682,7 +1708,6 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
                             h(Field, {
                                 label: 'Username', placeholder: 'e.g. moneywizard',
                                 value: username, onChange: setUsername, autoComplete: 'username',
-                                onKeyDown: (e) => { if (e.key === 'Enter') e.preventDefault(); },
                             }),
                             h(Field, {
                                 label: 'Password',
@@ -1720,6 +1745,10 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
                                     : busy
                                         ? h('span', null, h('span', { className: 'nova-spin' }), 'Just a sec…')
                                         : (tab === 'in' ? 'Enter Nova →' : 'Create my account 🚀'))),
+                        h('button', {
+                            type: 'button', className: 'nova-demo',
+                            disabled: busy || !!done, onClick: enterDemo,
+                        }, '🚀 Try the demo account — instant access, no signup'),
                         accounts.length > 0 && h('div', { className: 'nova-switch' },
                             h('p', { className: 'nova-switch-title' }, 'Accounts on this device'),
                             h('div', { className: 'nova-chips' },
