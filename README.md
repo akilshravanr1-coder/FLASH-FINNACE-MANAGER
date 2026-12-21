@@ -1,6 +1,10 @@
 # Nova
 
+**🌐 Live: [nova-finance-lake.vercel.app](https://nova-finance-lake.vercel.app)** · also at [nova-finance-flashper2012-9387.vercel.app](https://nova-finance-flashper2012-9387.vercel.app)
+
 A fast, privacy-first personal finance manager that runs entirely in your browser — no build step. Open one HTML file, create your local account and start tracking your money, optionally backed by a bundled FastAPI server for REST access and server-side saves.
+
+> **Deployment**: the Vercel project `nova-finance` serves `deploy/vercel-launcher.html` (a ~3 KB launcher, see below), which streams the real `index.html` from this repository's branch — so **every push to this branch updates the live site automatically**. The launcher falls back to jsDelivr (pinned to a commit) if raw.githubusercontent.com is unreachable.
 
 ## Features
 
