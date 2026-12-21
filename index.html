@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>One Percent</title>
-<meta name="description" content="One Percent — track income, expenses, budgets, savings goals, net worth, FIRE forecast and runway. Your data stays in your browser." />
+<title>Paisa</title>
+<meta name="description" content="Paisa — track income, expenses, budgets, savings goals, net worth, FIRE forecast and runway. Your data stays in your browser." />
 <meta name="color-scheme" content="light dark" />
 <meta name="theme-color" content="#10b981" media="(prefers-color-scheme: light)" />
 <meta name="theme-color" content="#0b1020" media="(prefers-color-scheme: dark)" />
@@ -75,7 +75,7 @@
 </style>
 
 <style id="flash-theme-aware-text">
-/* ONE PERCENT — theme-aware styling (single source of truth).
+/* PAISA — theme-aware styling (single source of truth).
    Ordinary text colors are handled by Tailwind utilities (text-* / dark:text-*).
    This block only styles native form controls so they stay readable in BOTH themes,
    including Chrome/Edge where -webkit-text-fill-color overrides `color`. */
@@ -140,7 +140,7 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
 <div id="root"></div>
 <div id="ffm-startup-error" style="display:none;position:fixed;inset:0;z-index:99999;align-items:center;justify-content:center;padding:24px;background:#0b1020;color:white;font-family:system-ui">
   <div style="max-width:620px;padding:24px;border-radius:18px;background:#111a33;border:1px solid #334155">
-    <h2 style="margin:0 0 8px;font-size:20px">One Percent could not start</h2>
+    <h2 style="margin:0 0 8px;font-size:20px">Paisa could not start</h2>
     <p id="ffm-startup-error-text" style="margin:0;color:#cbd5e1;line-height:1.5"></p>
   </div>
 </div>
@@ -1422,7 +1422,7 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
                 React.createElement("div", { className: "w-16 h-16 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shadow-lg shadow-emerald-500/20 animate-pulse-slow" },
                     React.createElement(Icon.Wallet, { className: "w-8 h-8 text-white" })),
                 React.createElement("div", null,
-                    React.createElement("p", { className: "font-display text-xl font-extrabold tracking-tight text-center" }, "ONE PERCENT"),
+                    React.createElement("p", { className: "font-display text-xl font-extrabold tracking-tight text-center" }, "PAISA"),
                     React.createElement("p", { className: "text-xs text-slate-500 dark:text-slate-400 text-center mt-1" }, "Loading your finances...")))));
     }
     /* ---------- Error Boundary ---------- */
@@ -1435,7 +1435,7 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
             return { hasError: true, error };
         }
         componentDidCatch(error, info) {
-            console.error('[One Percent Error]', error, info);
+            console.error('[Paisa Error]', error, info);
         }
         render() {
             if (this.state.hasError) {
@@ -1622,7 +1622,7 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
     };
 
     const buildSystemPrompt = (state) => [
-        'You are Flash, the built-in finance assistant of One Percent (a personal finance app).',
+        'You are Flash, the built-in finance assistant of Paisa (a personal finance app).',
         'Help the user understand and manage their money. Be concise and practical: usually under 120 words, using short paragraphs or bullet lists.',
         'Format money in the user\'s currency. Never invent numbers - only use the snapshot below or values the user gives you.',
         'You can make changes with tools: add_transaction (record income/expense), add_saving (record a daily saving), create_budget (set a monthly category limit). When the user asks to record, save, or budget something, call the appropriate tool, then confirm what you did in one short line.',
@@ -4736,7 +4736,7 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
                     React.createElement("div", { className: "w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shadow-lg shadow-emerald-500/20" },
                         React.createElement(_I2.Wallet, { className: "w-5 h-5 text-white" })),
                     React.createElement("div", null,
-                        React.createElement("p", { className: "font-display text-lg font-extrabold tracking-tight" }, "ONE PERCENT"),
+                        React.createElement("p", { className: "font-display text-lg font-extrabold tracking-tight" }, "PAISA"),
                         React.createElement("p", { className: "text-[10px] uppercase tracking-widest text-slate-500 dark:text-slate-400" }, "Personal Finance"))),
                 React.createElement("nav", { className: "flex-1 overflow-y-auto py-4 px-3" },
                     React.createElement("p", { className: "px-3 pb-2 text-[10px] font-semibold uppercase tracking-widest text-slate-400" }, "Menu"),
