@@ -1,4 +1,4 @@
-"""Paisa — FastAPI backend.
+"""Nova — FastAPI backend.
 
 Serves the single-file app at ``/`` and exposes a small REST API with
 server-side SQLite backup of the app state.
@@ -31,7 +31,7 @@ HTML_FILE = BASE_DIR / "index.html"
 DB_PATH = Path(os.environ.get("FFM_DB", BASE_DIR / "flashfm_state.db"))
 VERSION = "1.0.0"
 
-app = FastAPI(title="Paisa API", version=VERSION)
+app = FastAPI(title="Nova API", version=VERSION)
 
 _lock = threading.Lock()
 

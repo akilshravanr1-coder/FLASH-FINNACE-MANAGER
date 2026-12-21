@@ -1,4 +1,4 @@
-# Paisa
+# Nova
 
 A fast, privacy-first personal finance manager that runs entirely in your browser — no account, no build step. Open one HTML file and start tracking your money, optionally backed by a bundled FastAPI server for REST access and server-side saves.
 
