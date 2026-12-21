@@ -1066,20 +1066,87 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
             }
         },
     };
+    /* Repair hostile / partially-corrupt persisted payloads so a bad
+       localStorage (or server backup) copy can never crash the app. */
+    const isPlainObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+    const STATE_COLLECTIONS = ['transactions', 'dailySavings', 'budgets', 'goals', 'subscriptions', 'debts'];
+    const sanitizeState = (raw) => {
+        if (!isPlainObj(raw))
+            return null;
+        const { uid, safeParseDate, toISODate } = window.SW.utils;
+        const out = {};
+        for (const k of Object.keys(raw)) {
+            if (k === '__proto__' || k === 'constructor' || k === 'prototype')
+                continue;
+            out[k] = raw[k];
+        }
+        for (const key of STATE_COLLECTIONS)
+            out[key] = Array.isArray(out[key]) ? out[key].filter(isPlainObj) : [];
+        const num = (v, min, max) => { const n = Number(v); return isFinite(n) ? Math.min(Math.max(n, min), max) : min; };
+        const str = (v, fb) => (typeof v === 'string' ? v : fb);
+        const mkId = (v) => (typeof v === 'string' && v ? v : uid());
+        const iso = (v, fb) => { const d = safeParseDate(v); return d ? toISODate(d) : fb; };
+        const today = toISODate(new Date());
+        out.transactions = out.transactions.map(t => {
+            const type = t.type === 'income' ? 'income' : 'expense';
+            return {
+                ...t,
+                id: mkId(t.id),
+                type,
+                amount: num(t.amount, 0, 1e12),
+                category: str(t.category, type === 'income' ? 'salary' : 'other'),
+                date: iso(t.date, today),
+                description: str(t.description, ''),
+                paymentMethod: str(t.paymentMethod, ''),
+                note: str(t.note, ''),
+            };
+        });
+        out.dailySavings = out.dailySavings.map(s => ({
+            ...s, id: mkId(s.id), date: iso(s.date, today), amount: num(s.amount, 0, 1e12), note: str(s.note, ''),
+        }));
+        out.budgets = out.budgets.map(b => ({
+            ...b, id: mkId(b.id), category: str(b.category, 'other'), amount: num(b.amount, 0, 1e12),
+        }));
+        out.goals = out.goals.map(g => ({
+            ...g, id: mkId(g.id), name: str(g.name, 'Goal'), target: num(g.target, 0, 1e15), current: num(g.current, 0, 1e15),
+        }));
+        out.subscriptions = out.subscriptions.map(s => ({
+            ...s, id: mkId(s.id), name: str(s.name, 'Subscription'), amount: num(s.amount, 0, 1e12),
+            day: Math.round(num(s.day, 1, 28)), category: str(s.category, ''), paymentMethod: str(s.paymentMethod, ''), note: str(s.note, ''),
+        }));
+        out.debts = out.debts.map(d => ({
+            ...d, id: mkId(d.id), name: str(d.name, 'Loan'), type: str(d.type, 'home'),
+            outstanding: num(d.outstanding, 0, 1e15), emi: num(d.emi, 0, 1e12), rate: num(d.rate, 0, 60),
+            nextDue: iso(d.nextDue, today), note: str(d.note, ''),
+        }));
+        const s0 = isPlainObj(out.settings) ? out.settings : {};
+        out.settings = {
+            ...s0,
+            theme: ['light', 'dark', 'system'].includes(s0.theme) ? s0.theme : 'system',
+            currency: (typeof s0.currency === 'string' && s0.currency) ? s0.currency : 'INR',
+            notifications: typeof s0.notifications === 'boolean' ? s0.notifications : true,
+        };
+        return out;
+    };
     const loadState = async () => {
         const existing = await storage.get(STORAGE_KEY);
-        if (existing && existing.transactions)
-            return existing;
+        const clean = sanitizeState(existing);
+        const recognized = !!clean && (Array.isArray(existing.transactions)
+            || STATE_COLLECTIONS.some(k => clean[k].length > 0));
+        if (recognized)
+            return clean;
         const demo = window.SW.data.buildDemoData();
         const initial = {
             ...demo,
+            subscriptions: [],
+            debts: [],
             settings: { theme: 'system', currency: 'INR', notifications: true },
         };
         await storage.set(STORAGE_KEY, initial);
         return initial;
     };
     const saveState = (state) => storage.set(STORAGE_KEY, state);
-    window.SW.storage = { storage, STORAGE_KEY, loadState, saveState };
+    window.SW.storage = { storage, STORAGE_KEY, loadState, saveState, sanitizeState };
 })();
 
 </script>
@@ -1095,7 +1162,7 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
     const { startOfMonth: _som2, endOfMonth: _eom2, addDays: _add2, safeSum: _ssum, safeDiv: _sdiv, safePct: _spct, toISODate: _toISO2 } = window.SW.utils;
     function useFinancials(state) {
         return useMemo(() => {
-            const { transactions, dailySavings } = state || { transactions: [], dailySavings: [] };
+            const { transactions = [], dailySavings = [] } = state || {};
             const now = new Date();
             const thisMonthStart = _som2(now);
             const thisMonthEnd = _eom2(now);
@@ -2366,7 +2433,7 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
         const { state, setState } = _ua1();
         const ctx = _uc1(_AC1);
         const f = _uf1(state);
-        const { transactions, dailySavings, goals, settings } = state;
+        const { transactions = [], dailySavings = [], goals = [], settings = {} } = state;
         const currency = settings?.currency || 'INR';
         // ---- 1% Club corner: challenge, spare change, no-spend days ----
         const todayISO = _ti1(new Date());
@@ -2638,16 +2705,18 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
                         React.createElement("p", { className: "text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider" }, "FIRE Forecast"),
                         React.createElement("p", { className: "text-[11px] text-slate-400 dark:text-slate-500 mt-0.5" }, `${fire.safeWithdrawalPct}% rule \u00B7 ${fire.annualReturnPct}% returns`),
                         React.createElement("p", { className: `mt-2 font-display text-3xl font-bold tracking-tight ${fire.reached ? 'text-emerald-600 dark:text-emerald-400' : ''}` },
-                            fire.reached ? 'FIRE ready \u{1F389}' : fire.months === Infinity ? 'Not on track' : `${Math.floor(fire.months / 12)}y ${fire.months % 12}mo`),
+                            fire.fireNumber <= 0 ? 'No burn yet' : fire.reached ? 'FIRE ready \u{1F389}' : fire.months === Infinity ? 'Not on track' : `${Math.floor(fire.months / 12)}y ${fire.months % 12}mo`),
                         React.createElement("p", { className: "mt-1 text-xs font-semibold text-slate-500 dark:text-slate-400" },
                             `Number: ${_f1(fire.fireNumber, currency)} \u00B7 ${fire.pct}% there`)),
                     React.createElement("div", { className: "mt-4" },
                         React.createElement("div", { className: "h-2 rounded-full bg-slate-100 dark:bg-white/5 overflow-hidden" },
                             React.createElement("div", { className: `h-full rounded-full transition-all duration-700 ${fire.reached ? 'bg-emerald-500' : 'bg-gradient-to-r from-orange-500 to-amber-500'}`, style: { width: fire.pct + '%' } })),
                         React.createElement("p", { className: "text-[11px] text-slate-400 dark:text-slate-500 mt-1.5" },
-                            fire.months === Infinity
-                                ? `Needs a positive surplus \u2014 avg ${_f1(fire.contribution, currency)}/mo now`
-                                : fire.reached ? 'Your corpus covers your spending \u2014 enjoy it' : `At ${_f1(fire.contribution, currency)}/mo surplus \u2192 ${_fds1(fire.date)}`))),
+                            fire.fireNumber <= 0
+                                ? 'Log expenses to see your FIRE number'
+                                : fire.months === Infinity
+                                    ? `Needs a positive surplus \u2014 avg ${_f1(fire.contribution, currency)}/mo now`
+                                    : fire.reached ? 'Your corpus covers your spending \u2014 enjoy it' : `At ${_f1(fire.contribution, currency)}/mo surplus \u2192 ${_fds1(fire.date)}`))),
                 React.createElement(_C1, { className: "p-5 flex flex-col justify-between" },
                     React.createElement("div", null,
                         React.createElement("p", { className: "text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider" }, "Runway"),
@@ -3672,16 +3741,14 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
         };
         const applyLoad = () => {
             if (pendingLoad) {
-                setState({
-                    transactions: pendingLoad.transactions || [],
-                    dailySavings: pendingLoad.dailySavings || [],
-                    budgets: pendingLoad.budgets || [],
-                    goals: pendingLoad.goals || [],
-                    subscriptions: pendingLoad.subscriptions || [],
-                    debts: pendingLoad.debts || [],
-                    settings: pendingLoad.settings || state.settings,
-                });
-                ctx.pushToast('Data restored from server');
+                const clean = window.SW.storage.sanitizeState(pendingLoad);
+                if (clean) {
+                    setState(clean);
+                    ctx.pushToast('Data restored from server');
+                }
+                else {
+                    ctx.pushToast('Backup looks damaged — restore skipped', 'error');
+                }
             }
             setConfirm(null);
             setPendingLoad(null);

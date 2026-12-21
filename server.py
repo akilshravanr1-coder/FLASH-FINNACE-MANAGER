@@ -122,6 +122,13 @@ async def put_state(request: Request):
         raise HTTPException(422, "Body must be a JSON object")
     if not isinstance(data.get("transactions"), list):
         raise HTTPException(422, "State must include a 'transactions' array")
+    for key in ("transactions", "dailySavings", "budgets", "goals", "subscriptions", "debts"):
+        if key in data and not isinstance(data[key], list):
+            raise HTTPException(422, f"'{key}' must be an array")
+        if isinstance(data.get(key), list) and not all(isinstance(x, dict) for x in data[key]):
+            raise HTTPException(422, f"every '{key}' entry must be a JSON object")
+    if "settings" in data and not isinstance(data["settings"], dict):
+        raise HTTPException(422, "'settings' must be a JSON object")
     with _db() as conn:
         conn.execute(
             "INSERT INTO state (key, value, updated_at) VALUES (?, ?, ?) "
