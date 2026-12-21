@@ -1,4 +1,4 @@
-"""Flash Finance Manager — FastAPI backend.
+"""One Percent — FastAPI backend.
 
 Serves the single-file app at ``/`` and exposes a small REST API with
 server-side SQLite backup of the app state.
@@ -27,11 +27,11 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 
 BASE_DIR = Path(__file__).resolve().parent
-HTML_FILE = BASE_DIR / "FLASH_FINNACE_MANAGER_TEXT_THEME_FIXED.html"
+HTML_FILE = BASE_DIR / "index.html"
 DB_PATH = Path(os.environ.get("FFM_DB", BASE_DIR / "flashfm_state.db"))
 VERSION = "1.0.0"
 
-app = FastAPI(title="Flash Finance Manager API", version=VERSION)
+app = FastAPI(title="One Percent API", version=VERSION)
 
 _lock = threading.Lock()
 

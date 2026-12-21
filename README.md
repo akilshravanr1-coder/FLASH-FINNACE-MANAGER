@@ -1,10 +1,10 @@
-# FLASH FINANCE MANAGER
+# One Percent
 
 A fast, privacy-first personal finance manager that runs entirely in your browser — no account, no build step. Open one HTML file and start tracking your money, optionally backed by a bundled FastAPI server for REST access and server-side saves.
 
 ## Features
 
-- **Dashboard** — balance, income, expense and savings summary cards, 6-month income vs. expense chart, 30-day savings trend, financial health score, smart insights and recent activity.
+- **Dashboard** — a **net-worth hero row** (net worth with 6-month trend, a **FIRE Forecast** using the 4% rule at 7% assumed returns, and **Runway**: how many months you could live without income), plus balance/income/expense/savings summary cards, 6-month income vs. expense chart, 30-day savings trend, financial health score, smart insights and recent activity.
 - **Transactions** — full list with search (description, note, category, payment method **and amount**), category filter, sorting, pagination, inline edit/delete.
 - **Daily Savings** — record daily savings, heatmap calendar, streak tracking, weekly/monthly stats, and "use savings" to move money back into expenses.
 - **Budgets** — monthly per-category limits with live progress bars and over-budget warnings.
@@ -45,8 +45,8 @@ Everything is contained in a single file:
 
 ```bash
 # Option 1 — just open it
-open FLASH_FINNACE_MANAGER_TEXT_THEME_FIXED.html   # macOS
-xdg-open FLASH_FINNACE_MANAGER_TEXT_THEME_FIXED.html  # Linux
+open index.html        # macOS
+xdg-open index.html    # Linux
 
 # Option 2 — serve it (recommended, works with any static host)
 python3 -m http.server 8080

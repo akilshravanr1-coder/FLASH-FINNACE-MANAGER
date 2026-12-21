@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>FLASH FINANCE MANAGER</title>
-<meta name="description" content="Flash Finance Manager — track income, expenses, budgets, savings goals and daily savings with beautiful reports. Your data stays in your browser." />
+<title>One Percent</title>
+<meta name="description" content="One Percent — track income, expenses, budgets, savings goals, net worth, FIRE forecast and runway. Your data stays in your browser." />
 <meta name="color-scheme" content="light dark" />
 <meta name="theme-color" content="#10b981" media="(prefers-color-scheme: light)" />
 <meta name="theme-color" content="#0b1020" media="(prefers-color-scheme: dark)" />
@@ -75,7 +75,7 @@
 </style>
 
 <style id="flash-theme-aware-text">
-/* FLASH FINANCE MANAGER — theme-aware styling (single source of truth).
+/* ONE PERCENT — theme-aware styling (single source of truth).
    Ordinary text colors are handled by Tailwind utilities (text-* / dark:text-*).
    This block only styles native form controls so they stay readable in BOTH themes,
    including Chrome/Edge where -webkit-text-fill-color overrides `color`. */
@@ -140,7 +140,7 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
 <div id="root"></div>
 <div id="ffm-startup-error" style="display:none;position:fixed;inset:0;z-index:99999;align-items:center;justify-content:center;padding:24px;background:#0b1020;color:white;font-family:system-ui">
   <div style="max-width:620px;padding:24px;border-radius:18px;background:#111a33;border:1px solid #334155">
-    <h2 style="margin:0 0 8px;font-size:20px">FLASH FINANCE MANAGER could not start</h2>
+    <h2 style="margin:0 0 8px;font-size:20px">One Percent could not start</h2>
     <p id="ffm-startup-error-text" style="margin:0;color:#cbd5e1;line-height:1.5"></p>
   </div>
 </div>
@@ -845,13 +845,73 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
         const atRisk = !!deadline && date > deadline;
         return { status: atRisk ? 'at-risk' : 'on-pace', months: Math.ceil(months * 10) / 10, date };
     };
+    //1% Club-style FIRE forecast: when does your corpus let you live off the
+    //4% safe-withdrawal rate, assuming your avg surplus keeps investing at7%?
+    const fireForecast = (state, now = new Date(), opts = {}) => {
+        const annualReturnPct = Number(opts.annualReturnPct ?? 7);
+        const safeWithdrawalPct = Number(opts.safeWithdrawalPct ?? 4);
+        const r = (annualReturnPct / 100) / 12;
+        const w = safeWithdrawalPct / 100;
+        const cutoff = addDays(startOfDay(now), -90);
+        const inWindow = (t) => { const d = safeParseDate(t?.date); return !!d && d >= cutoff && d <= startOfDay(now); };
+        const txs = state?.transactions || [];
+        const expenseMonthly = safeSum(txs.filter(t => t?.type === 'expense' && inWindow(t))) / 3;
+        const incomeMonthly = safeSum(txs.filter(t => t?.type === 'income' && inWindow(t))) / 3;
+        const debt = (state?.debts || []).reduce((a, d) => a + (Number(d.outstanding) || 0), 0);
+        const savings = safeSum(state?.dailySavings || []);
+        const totalIncome = safeSum(txs.filter(t => t?.type === 'income'));
+        const totalExpense = safeSum(txs.filter(t => t?.type === 'expense'));
+        const netWorth = totalIncome - totalExpense - savings - debt;
+        const fireNumber = w > 0 ? Math.round((expenseMonthly * 12) / w) : 0;
+        const contribution = Math.round((incomeMonthly - expenseMonthly) * 100) / 100;
+        let months;
+        if (fireNumber <= 0)
+            months = 0;
+        else if (netWorth >= fireNumber)
+            months = 0;
+        else if (contribution <= 0)
+            months = Infinity;
+        else if (r === 0)
+            months = Math.ceil((fireNumber - netWorth) / contribution);
+        else
+            months = Math.ceil(Math.log(1 + (r * (fireNumber - netWorth)) / contribution) / Math.log(1 + r));
+        if (!isFinite(months) || months < 0)
+            months = Infinity;
+        const date = months === 0 ? now : isFinite(months) ? new Date(now.getFullYear(), now.getMonth() + months, Math.min(now.getDate(), 28)) : null;
+        return {
+            fireNumber, netWorth: Math.round(netWorth * 100) / 100, contribution, months, date,
+            reached: fireNumber > 0 && netWorth >= fireNumber,
+            pct: fireNumber > 0 ? Math.min(100, Math.max(0, Math.round((netWorth / fireNumber) * 100))) : 0,
+            expenseMonthly: Math.round(expenseMonthly * 100) / 100,
+            annualReturnPct, safeWithdrawalPct,
+        };
+    };
+    //1% Club-style runway: if income stopped today, how many months could you
+    //live on your liquid surplus (all-time income minus expenses)?
+    const runwayStatus = (state, now = new Date()) => {
+        const cutoff = addDays(startOfDay(now), -90);
+        const txs = state?.transactions || [];
+        const inWindow = (t) => { const d = safeParseDate(t?.date); return !!d && d >= cutoff && d <= startOfDay(now); };
+        const expenseMonthly = safeSum(txs.filter(t => t?.type === 'expense' && inWindow(t))) / 3;
+        const liquid = safeSum(txs.filter(t => t?.type === 'income')) - safeSum(txs.filter(t => t?.type === 'expense'));
+        const months = expenseMonthly > 0 ? Math.round((liquid / expenseMonthly) * 10) / 10 : Infinity;
+        const until = expenseMonthly > 0 && isFinite(months) && months > 0
+            ? new Date(now.getFullYear(), now.getMonth() + Math.ceil(months), Math.min(now.getDate(), 28))
+            : null;
+        const level = expenseMonthly <= 0 ? 'no-burn' : !isFinite(months) || months < 0 ? 'critical' : months < 3 ? 'critical' : months < 6 ? 'tight' : 'safe';
+        return {
+            liquid: Math.round(liquid * 100) / 100,
+            expenseMonthly: Math.round(expenseMonthly * 100) / 100,
+            months, until, level,
+        };
+    };
     window.SW.utils = {
         CURRENCIES, fmtCurrency, fmtPct,
         uid, safeParseDate, startOfMonth, endOfMonth, startOfDay, addDays, sameDay, daysBetween, toISODate, monthLabel, monthYearLabel, formatDateShort, formatDateLong, formatDateFull,
         safeDiv, safePct, safeSum, parseCSV,
         roundUpDelta, monthRoundUps, noSpendStreak, projectMonthEnd, findExpenseAnomalies, daily1pctTarget, challengeStreak,
         loanPayoff, emiSplit, nextMonthlyDue, detectRecurringIncome, upcomingCashflow, findNearDuplicate,
-        comparePayoffStrategies, emergencyCoverage, split5030, impulsePulse, projectGoalPace,
+        comparePayoffStrategies, emergencyCoverage, split5030, impulsePulse, projectGoalPace, fireForecast, runwayStatus,
         validateTransaction, validateSaving, validateBudget, validateGoal,
     };
 })();
@@ -1362,7 +1422,7 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
                 React.createElement("div", { className: "w-16 h-16 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shadow-lg shadow-emerald-500/20 animate-pulse-slow" },
                     React.createElement(Icon.Wallet, { className: "w-8 h-8 text-white" })),
                 React.createElement("div", null,
-                    React.createElement("p", { className: "font-display text-xl font-extrabold tracking-tight text-center" }, "FLASH FINANCE MANAGER"),
+                    React.createElement("p", { className: "font-display text-xl font-extrabold tracking-tight text-center" }, "ONE PERCENT"),
                     React.createElement("p", { className: "text-xs text-slate-500 dark:text-slate-400 text-center mt-1" }, "Loading your finances...")))));
     }
     /* ---------- Error Boundary ---------- */
@@ -1375,7 +1435,7 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
             return { hasError: true, error };
         }
         componentDidCatch(error, info) {
-            console.error('[FLASH FINANCE MANAGER Error]', error, info);
+            console.error('[One Percent Error]', error, info);
         }
         render() {
             if (this.state.hasError) {
@@ -1562,7 +1622,7 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
     };
 
     const buildSystemPrompt = (state) => [
-        'You are Flash, the built-in finance assistant of Flash Finance Manager (a personal finance app).',
+        'You are Flash, the built-in finance assistant of One Percent (a personal finance app).',
         'Help the user understand and manage their money. Be concise and practical: usually under 120 words, using short paragraphs or bullet lists.',
         'Format money in the user\'s currency. Never invent numbers - only use the snapshot below or values the user gives you.',
         'You can make changes with tools: add_transaction (record income/expense), add_saving (record a daily saving), create_budget (set a monthly category limit). When the user asks to record, save, or budget something, call the appropriate tool, then confirm what you did in one short line.',
@@ -2017,7 +2077,7 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
 (function () {
     'use strict';
     const { useState: _s1, useEffect: _e1, useMemo: _m1, useContext: _uc1, useRef: _r1 } = React;
-    const { fmtCurrency: _f1, fmtPct: _p1, startOfMonth: _sm1, endOfMonth: _em1, addDays: _ad1, toISODate: _ti1, sameDay: _sd1, monthLabel: _ml1, monthYearLabel: _my1, formatDateShort: _fds1, formatDateLong: _fdl1, formatDateFull: _fdf1, safeDiv: _d1, safePct: _sp1, safeSum: _ss1, roundUpDelta: _ru1, monthRoundUps: _mr1, noSpendStreak: _ns1, projectMonthEnd: _pj1, findExpenseAnomalies: _an1, daily1pctTarget: _dp1, challengeStreak: _ck1, loanPayoff: _lp1, emiSplit: _split1, detectRecurringIncome: _rec1, upcomingCashflow: _up1, findNearDuplicate: _dup1, comparePayoffStrategies: _cmp1, emergencyCoverage: _ecov1, split5030: _s501, impulsePulse: _pulse1, projectGoalPace: _proj1, } = window.SW.utils;
+    const { fmtCurrency: _f1, fmtPct: _p1, startOfMonth: _sm1, endOfMonth: _em1, addDays: _ad1, toISODate: _ti1, sameDay: _sd1, monthLabel: _ml1, monthYearLabel: _my1, formatDateShort: _fds1, formatDateLong: _fdl1, formatDateFull: _fdf1, safeDiv: _d1, safePct: _sp1, safeSum: _ss1, roundUpDelta: _ru1, monthRoundUps: _mr1, noSpendStreak: _ns1, projectMonthEnd: _pj1, findExpenseAnomalies: _an1, daily1pctTarget: _dp1, challengeStreak: _ck1, loanPayoff: _lp1, emiSplit: _split1, detectRecurringIncome: _rec1, upcomingCashflow: _up1, findNearDuplicate: _dup1, comparePayoffStrategies: _cmp1, emergencyCoverage: _ecov1, split5030: _s501, impulsePulse: _pulse1, projectGoalPace: _proj1, fireForecast: _fire1, runwayStatus: _runw1, } = window.SW.utils;
     const { EXPENSE_CATS: _EC1, INCOME_CATS: _IC1, PAYMENT_METHODS: _PM1, catById: _cb1, buildDemoData: _bd1 } = window.SW.data;
     const { useFinancials: _uf1 } = window.SW.hooks;
     const { Icon: _I1, AppCtx: _AC1, useApp: _ua1, Card: _C1, SummaryCard: _SC1, AnimNum: _AN1, EmptyState: _ES1, Modal: _M1, ConfirmDialog: _CD1, useChart: _uc2, } = window.SW.ui;
@@ -2333,6 +2393,8 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
             - before6(transactions.filter(t => t.type === 'expense')).reduce((a, t) => a + (Number(t.amount) || 0), 0)
             - before6((dailySavings || [])).reduce((a, t) => a + (Number(t.amount) || 0), 0);
         const nwDelta = f.balance - balBefore6;
+        const fire = _fire1(state, new Date());
+        const runway = _runw1(state, new Date());
         const saveChallenge = () => {
             const remaining = Math.round((challengeTarget - savedToday) * 100) / 100;
             if (remaining <= 0)
@@ -2558,6 +2620,47 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
         const healthColor = health >= 80 ? 'emerald' : health >= 60 ? 'amber' : 'rose';
         const healthRing = { emerald: '#10b981', amber: '#f59e0b', rose: '#ef4444' }[healthColor];
         return (React.createElement("div", { className: "space-y-6 animate-fade-in" },
+            React.createElement("div", { className: "grid grid-cols-1 lg:grid-cols-3 gap-4" },
+                React.createElement(_C1, { className: "p-5 flex flex-col justify-between" },
+                    React.createElement("div", null,
+                        React.createElement("p", { className: "text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider" }, "Net Worth"),
+                        React.createElement("p", { className: `mt-2 font-display text-3xl font-bold tracking-tight ${netWorth < 0 ? 'text-rose-600 dark:text-rose-400' : ''}` }, _f1(netWorth, currency)),
+                        React.createElement("p", { className: "mt-1 text-xs font-semibold text-slate-500 dark:text-slate-400" },
+                            `Cash ${_f1(f.balance, currency)} \u2022 Debt ${_f1(debtTotal, currency)}`)),
+                    React.createElement("p", { className: "mt-3 text-xs font-semibold" },
+                        React.createElement("span", { className: nwDelta >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400' },
+                            `${nwDelta >= 0 ? '\u25B2 +' : '\u25BC \u2212'}${_f1(Math.abs(nwDelta), currency)}`),
+                        React.createElement("span", { className: "text-slate-400 dark:text-slate-500 font-normal" },
+                            ` since ${_ml1(sixMoStart)}`)),
+                    React.createElement("p", { className: "mt-4 text-[11px] text-slate-400 dark:text-slate-500" }, "Balance less outstanding loans \u2014 your true bottom line.")),
+                React.createElement(_C1, { className: "p-5 flex flex-col justify-between" },
+                    React.createElement("div", null,
+                        React.createElement("p", { className: "text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider" }, "FIRE Forecast"),
+                        React.createElement("p", { className: "text-[11px] text-slate-400 dark:text-slate-500 mt-0.5" }, `${fire.safeWithdrawalPct}% rule \u00B7 ${fire.annualReturnPct}% returns`),
+                        React.createElement("p", { className: `mt-2 font-display text-3xl font-bold tracking-tight ${fire.reached ? 'text-emerald-600 dark:text-emerald-400' : ''}` },
+                            fire.reached ? 'FIRE ready \u{1F389}' : fire.months === Infinity ? 'Not on track' : `${Math.floor(fire.months / 12)}y ${fire.months % 12}mo`),
+                        React.createElement("p", { className: "mt-1 text-xs font-semibold text-slate-500 dark:text-slate-400" },
+                            `Number: ${_f1(fire.fireNumber, currency)} \u00B7 ${fire.pct}% there`)),
+                    React.createElement("div", { className: "mt-4" },
+                        React.createElement("div", { className: "h-2 rounded-full bg-slate-100 dark:bg-white/5 overflow-hidden" },
+                            React.createElement("div", { className: `h-full rounded-full transition-all duration-700 ${fire.reached ? 'bg-emerald-500' : 'bg-gradient-to-r from-orange-500 to-amber-500'}`, style: { width: fire.pct + '%' } })),
+                        React.createElement("p", { className: "text-[11px] text-slate-400 dark:text-slate-500 mt-1.5" },
+                            fire.months === Infinity
+                                ? `Needs a positive surplus \u2014 avg ${_f1(fire.contribution, currency)}/mo now`
+                                : fire.reached ? 'Your corpus covers your spending \u2014 enjoy it' : `At ${_f1(fire.contribution, currency)}/mo surplus \u2192 ${_fds1(fire.date)}`))),
+                React.createElement(_C1, { className: "p-5 flex flex-col justify-between" },
+                    React.createElement("div", null,
+                        React.createElement("p", { className: "text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider" }, "Runway"),
+                        React.createElement("p", { className: "text-[11px] text-slate-400 dark:text-slate-500 mt-0.5" }, "If income stopped today"),
+                        React.createElement("p", { className: `mt-2 font-display text-3xl font-bold tracking-tight ${runway.level === 'critical' ? 'text-rose-600 dark:text-rose-400' : runway.level === 'safe' ? 'text-emerald-600 dark:text-emerald-400' : ''}` },
+                            isFinite(runway.months) ? `${runway.months} months` : '\u221E months'),
+                        React.createElement("p", { className: "mt-1 text-xs font-semibold text-slate-500 dark:text-slate-400" },
+                            `Liquid ${_f1(runway.liquid, currency)} \u00B7 burn ${_f1(runway.expenseMonthly, currency)}/mo`)),
+                    React.createElement("p", { className: `mt-4 text-[11px] font-semibold ${runway.level === 'critical' ? 'text-rose-500' : runway.level === 'tight' ? 'text-amber-500' : 'text-emerald-500'}` },
+                        runway.level === 'no-burn' ? 'No monthly burn recorded'
+                            : runway.level === 'critical' ? 'Critical \u2014 under 3 months of cover'
+                                : runway.level === 'tight' ? 'Tight \u2014 build toward 6 months'
+                                    : `Safe \u2014 money lasts until ${_fds1(runway.until)}`))),
             React.createElement("div", { className: "grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4" },
                 React.createElement(_SC1, { label: "Total Balance", value: f.balance, change: f.incomeChange, currency: currency, icon: React.createElement(_I1.Wallet, { className: "w-5 h-5 text-white" }), accent: "bg-gradient-to-br from-emerald-500 to-teal-600", sub: `Savings rate ${f.savingsRate.toFixed(1)}%` }),
                 React.createElement(_SC1, { label: "Total Income", value: f.incomeThis, change: f.incomeChange, currency: currency, icon: React.createElement(_I1.Income, { className: "w-5 h-5 text-white" }), accent: "bg-gradient-to-br from-emerald-500 to-emerald-600" }),
@@ -2618,8 +2721,7 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
                         React.createElement("div", { className: "flex justify-between" },
                             React.createElement("span", { className: "text-slate-500 dark:text-slate-400" }, "Today"),
                             React.createElement("span", { className: `font-semibold ${noSpend.current === 0 ? 'text-rose-500' : 'text-emerald-600 dark:text-emerald-400'}` }, noSpend.current === 0 ? 'Spent \u2014 streak resets' : 'No spend yet \u2713'))))),
-            React.createElement("div", { className: "grid grid-cols-1 xl:grid-cols-3 gap-4" },
-                React.createElement(_C1, { className: "xl:col-span-2 p-5" },
+            React.createElement(_C1, { className: "p-5" },
                 React.createElement("div", { className: "flex items-center justify-between mb-3" },
                     React.createElement("div", null,
                         React.createElement("h3", { className: "font-display text-lg font-bold" }, "Money Calendar"),
@@ -2638,18 +2740,6 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
                                 ev.kind === 'income' ? '+' : '-',
                                 _f1(ev.amount, currency))))),
                         upcoming.events.length > 6 && React.createElement("p", { className: "text-xs text-slate-400 dark:text-slate-500 pt-1" }, `+${upcoming.events.length - 6} more`))),
-                React.createElement(_C1, { className: "p-5 flex flex-col justify-between" },
-                    React.createElement("div", null,
-                        React.createElement("p", { className: "text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider" }, "Net Worth"),
-                        React.createElement("p", { className: `mt-2 font-display text-3xl font-bold tracking-tight ${netWorth < 0 ? 'text-rose-600 dark:text-rose-400' : ''}` }, _f1(netWorth, currency)),
-                        React.createElement("p", { className: "mt-1 text-xs font-semibold text-slate-500 dark:text-slate-400" },
-                            `Cash ${_f1(f.balance, currency)} \u2022 Debt ${_f1(debtTotal, currency)}`)),
-                    React.createElement("p", { className: "mt-2 text-xs font-semibold" },
-                        React.createElement("span", { className: nwDelta >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400' },
-                            `${nwDelta >= 0 ? '\u25B2 +' : '\u25BC \u2212'}${_f1(Math.abs(nwDelta), currency)}`),
-                        React.createElement("span", { className: "text-slate-400 dark:text-slate-500 font-normal" },
-                            ` since ${_ml1(sixMoStart)}`)),
-                    React.createElement("p", { className: "mt-4 text-[11px] text-slate-400 dark:text-slate-500" }, "Balance less outstanding loans \u2014 your true bottom line."))),
             React.createElement("div", { className: "grid grid-cols-1 xl:grid-cols-3 gap-4" },
                 React.createElement(_C1, { className: "xl:col-span-2 p-5" },
                     React.createElement("div", { className: "flex items-center justify-between mb-4" },
@@ -4646,7 +4736,7 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
                     React.createElement("div", { className: "w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shadow-lg shadow-emerald-500/20" },
                         React.createElement(_I2.Wallet, { className: "w-5 h-5 text-white" })),
                     React.createElement("div", null,
-                        React.createElement("p", { className: "font-display text-lg font-extrabold tracking-tight" }, "FLASH FINANCE MANAGER"),
+                        React.createElement("p", { className: "font-display text-lg font-extrabold tracking-tight" }, "ONE PERCENT"),
                         React.createElement("p", { className: "text-[10px] uppercase tracking-widest text-slate-500 dark:text-slate-400" }, "Personal Finance"))),
                 React.createElement("nav", { className: "flex-1 overflow-y-auto py-4 px-3" },
                     React.createElement("p", { className: "px-3 pb-2 text-[10px] font-semibold uppercase tracking-widest text-slate-400" }, "Menu"),
