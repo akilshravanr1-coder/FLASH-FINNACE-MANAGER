@@ -1,8 +1,10 @@
 # Nova
 
-A fast, privacy-first personal finance manager that runs entirely in your browser — no account, no build step. Open one HTML file and start tracking your money, optionally backed by a bundled FastAPI server for REST access and server-side saves.
+A fast, privacy-first personal finance manager that runs entirely in your browser — no build step. Open one HTML file, create your local account and start tracking your money, optionally backed by a bundled FastAPI server for REST access and server-side saves.
 
 ## Features
+
+- **Login & accounts** — a creative, animated sign-in / sign-up screen (starfield, aurora glass card, password strength meter, account switcher chips). Accounts are **local-first**: usernames and salted SHA-256 password hashes live only in your browser, every account gets an **isolated data namespace** (`savewise.v2::<accountId>`), first sign-in migrates any pre-account data, and **Settings → Account** shows who you're signed in as with one-click logout. Add as many accounts on a device as you like.
 
 - **Dashboard** — a **net-worth hero row** (net worth with 6-month trend, a **FIRE Forecast** using the 4% rule at 7% assumed returns, and **Runway**: how many months you could live without income), plus balance/income/expense/savings summary cards, 6-month income vs. expense chart, 30-day savings trend, financial health score, smart insights and recent activity.
 - **Transactions** — full list with search (description, note, category, payment method **and amount**), category filter, sorting, pagination, inline edit/delete.
