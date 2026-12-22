@@ -5,3 +5,6 @@ __pycache__/
 
 # Server-side state backup
 *.db
+
+# Generated icon source images (base64-embedded into index.html at build time)
+images/icons/*.png
