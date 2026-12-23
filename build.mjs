@@ -10,7 +10,7 @@ import { writeFileSync, mkdirSync } from 'node:fs';
 
 const REPO = 'akilshravanr1-coder/FLASH-FINNACE-MANAGER';
 const BRANCH = 'arena/139e3c8b-flash-finnace-manager';
-const PIN = '4151daf1da458bb743c6f35e647343d99727099e'; // jsDelivr fallback commit (clean accounts + tutorials + photos)
+const PIN = '69a1159d8b1e354c8f4f99957aeae9a30a7a1e3b'; // jsDelivr fallback commit (clean accounts + tutorials + photos)
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36';
 
 async function text(url, ua) {
