@@ -1402,34 +1402,62 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
         const clean = sanitizeState(existing);
         const recognized = !!clean && (Array.isArray(existing.transactions)
             || STATE_COLLECTIONS.some(k => clean[k].length > 0));
-        if (recognized)
-            return clean;
-        // New accounts start CLEAN — no fake transactions, savings, budgets or goals.
-        // The ONE exception: the demo account (username "demo") gets the sample
-        // dataset on first visit, whichever way the user signs in to it.
-        let isDemo = false;
-        try {
+        const blankState = (keepSettings) => ({
+            transactions: [],
+            dailySavings: [],
+            budgets: [],
+            goals: [],
+            subscriptions: [],
+            debts: [],
+            settings: (keepSettings && keepSettings.settings) || { theme: 'system', currency: 'INR', notifications: true },
+        });
+        if (recognized) {
+            // One-time legacy sweep: builds before 2026-12 auto-seeded sample
+            // data (transactions dated BEFORE the account existed). Detect that
+            // signature once, wipe the fake collections, re-arm the first-run
+            // tour and flag a confirmation toast — real data (all dated after
+            // sign-up) is never touched.
             const acctId = key.indexOf('::') >= 0 ? key.split('::')[1] : '';
-            const rawAccounts = window.localStorage.getItem('nova.accounts');
-            const accs = rawAccounts ? JSON.parse(rawAccounts) : [];
-            isDemo = Array.isArray(accs) && accs.some(a => a && a.id === acctId && a.username === 'demo');
-        } catch (_) { /* registry unreadable — treat as a normal account */ }
-        const initial = (isDemo && window.SW.data && window.SW.data.buildDemoData)
-            ? {
-                ...window.SW.data.buildDemoData(),
-                subscriptions: [],
-                debts: [],
-                settings: { theme: 'system', currency: 'INR', notifications: true },
+            let handled = false;
+            try { handled = acctId && window.localStorage.getItem('nova.legacy_cleaned::' + acctId) === '1'; } catch (_) { handled = true; }
+            if (!handled && Array.isArray(clean.transactions) && clean.transactions.length) {
+                let createdMs = NaN;
+                try {
+                    const rawAccounts = window.localStorage.getItem('nova.accounts');
+                    const accs = rawAccounts ? JSON.parse(rawAccounts) : [];
+                    const me = Array.isArray(accs) ? accs.find(a => a && a.id === acctId) : null;
+                    if (me && me.createdAt) createdMs = Date.parse(me.createdAt);
+                } catch (_) { /* registry unreadable — skip the sweep (safe default) */ }
+                const backdated = isFinite(createdMs) && clean.transactions.some(t => {
+                    const d = Date.parse(t && t.date);
+                    return isFinite(d) && d < createdMs - 86400000;
+                });
+                try { if (acctId) window.localStorage.setItem('nova.legacy_cleaned::' + acctId, '1'); } catch (_) { /* ignore */ }
+                if (backdated) {
+                    const wiped = { ...clean, transactions: [], dailySavings: [], budgets: [], goals: [] };
+                    delete wiped.achievements;
+                    await storage.set(key, wiped);
+                    try {
+                        if (acctId) {
+                            window.localStorage.setItem('nova.tour.pending::' + acctId, '1');
+                            window.localStorage.setItem('nova.legacy_notice::' + acctId, '1');
+                        }
+                        // Also scrub the pre-account guest blob so it can never
+                        // be inherited by a future account on this device.
+                        if (key !== STORAGE_KEY) {
+                            const g = await storage.get(STORAGE_KEY);
+                            if (g && Array.isArray(g.transactions) && g.transactions.length)
+                                storage.set(STORAGE_KEY, { ...g, transactions: [], dailySavings: [], budgets: [], goals: [] });
+                        }
+                    } catch (_) { /* best effort */ }
+                    return wiped;
+                }
             }
-            : {
-                transactions: [],
-                dailySavings: [],
-                budgets: [],
-                goals: [],
-                subscriptions: [],
-                debts: [],
-                settings: { theme: 'system', currency: 'INR', notifications: true },
-            };
+            return clean;
+        }
+        // EVERY account starts CLEAN — no fake transactions, savings, budgets
+        // or goals. Sample data only via Settings → Load sample data.
+        const initial = blankState(null);
         await storage.set(key, initial);
         return initial;
     };
@@ -1685,8 +1713,8 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
                 let res = await login('demo', 'nova-demo-2026');
                 if (!res.ok) res = await signup('demo', 'nova-demo-2026');
                 if (!res.ok) { fail(res.error); return; }
-                // Sample data for the demo account is seeded centrally in
-                // loadState() on first visit — see MODULE 3.
+                // The demo account is a normal, empty account — no sample data
+                // is ever auto-seeded (Settings → Load sample data can add some).
                 setDone('Welcome to Nova, demo 👋');
                 window.setTimeout(onSuccess, 700);
             }
@@ -5931,6 +5959,17 @@ html.dark input[type="time"]::-webkit-calendar-picker-indicator {
         // (Re-providing the same context here used to wipe out pushToast, which broke
         // every toast and left modals open after saving.)
         const outerCtx = _ucc2(_AC2) || {};
+        // Confirm the one-time legacy sample-data cleanup, if it just happened.
+        _e2(() => {
+            try {
+                const rawSess = window.localStorage.getItem('nova.session');
+                const sess = rawSess ? JSON.parse(rawSess) : null;
+                if (sess && sess.id && window.localStorage.getItem('nova.legacy_notice::' + sess.id) === '1') {
+                    window.localStorage.removeItem('nova.legacy_notice::' + sess.id);
+                    if (outerCtx.pushToast) outerCtx.pushToast('Old sample data removed — your account is fresh now 🧹', 'success');
+                }
+            } catch (_) { /* ignore */ }
+        }, []);
         // Achievements: unlock milestones as they happen and celebrate once each.
         _e2(() => {
             if (!state || !window.SW.achievements) return;
